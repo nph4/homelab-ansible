@@ -78,7 +78,7 @@ Installs `/usr/local/sbin/db-backup` and `/etc/cron.d/db-backup` (00:30 daily: b
 
 - `homelab.backup.postgres=true`: `pg_dumpall` as the container's `$POSTGRES_USER`, checked for the end-of-dump marker.
 - `homelab.backup.mysql=true`: `mariadb-dump --all-databases --single-transaction` as root, using the container's `$MARIADB_ROOT_PASSWORD` (official `mariadb` image), checked for the `-- Dump completed` marker.
-- `homelab.backup.sqlite=/path/a.db,/path/b.db`: SQLite's online `.backup` of each path (paths inside the container, which must be on a bind mount or volume), checked with `PRAGMA quick_check`. It runs as the file's owner, so any `-wal`/`-shm` files it creates aren't root-owned.
+- `homelab.backup.sqlite=/path/a.db,/path/b.db`: SQLite's online `.backup` of each path (paths inside the container, which must be on a bind mount or volume), checked with `PRAGMA quick_check`. It waits up to 10 s for an app's write lock (`.timeout`) instead of failing with `database is locked`. It runs as the file's owner, so any `-wal`/`-shm` files it creates aren't root-owned.
 - `homelab.backup.files=/path/dir,/path/dir2`: a `tar.gz` of each directory (paths inside the container, on a bind mount or volume), for files an app keeps outside its database, such as uploads. Archive paths start at the directory's own name.
 
 Dumps are gzipped into `/mnt/nas/backups/db/<host>/<YYYY-MM-DD>/`, keeping the newest 14 days (`db_backup_keep`). If `/mnt/nas` isn't mounted, the script exits without writing anything. The log is `/var/log/db-backup.log`, and the exit status is non-zero if any dump failed. Set `db_backup_push_url` to an Uptime Kuma push monitor URL to be alerted on failures or missed runs. Run `sudo db-backup` on a host to test.
