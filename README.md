@@ -63,6 +63,7 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `db-backup.yml` | `db_backup` | Nightly dumps of labeled database containers (and labeled upload directories) to the NAS. |
 | `pihole-backup.yml` | `pis` | Nightly Pi-hole Teleporter export to the NAS. |
 | `router-backup.yml` | `router_backup` | Nightly MikroTik router export + binary backup to the NAS. |
+| `release-watch.yml` | `release_watch` | Weekly check for an upstream release containing a change we're waiting on; alerts through Uptime Kuma. |
 | `secrets-backup.yml` | `secrets_backup` | Nightly age-encrypted tar of each host's `secrets_backup_paths` to the NAS. |
 | `pihole-harden.yml` | `pis` | SSH key-only login, disables unneeded desktop services, locks unused accounts, daily security updates. |
 | `pihole-stage.yml` | `pis` | Before reflashing the Pi-hole Pi: copies its Tailscale state and NAS credentials to the control node. |
@@ -143,6 +144,12 @@ Background lives in the Homelab-IaC repo's `Komodo-PoC.md` / `Komodo-Migration.m
 Installs the headless NVIDIA driver (`nvidia_driver_branch`, default `580-server`, the last branch that supports Pascal cards like kirks-bar's Quadro P1000) with Canonical's prebuilt kernel modules instead of DKMS. It also blacklists nouveau, installs `nvidia-container-toolkit` from NVIDIA's apt repo, and registers the `nvidia` runtime with Docker. The first run reboots the host to load the driver, then checks `nvidia-smi` on the host and in a container. Imports `docker.yml` first.
 
 Kernel and NVIDIA packages are excluded from unattended-upgrades (`/etc/apt/apt.conf.d/51unattended-upgrades-nvidia`), so they only move when `updates.yml` runs. A driver upgrade breaks NVML until reboot (`Driver/library version mismatch`), and a new kernel installed without its nvidia module boots with no driver. `updates.yml` reboots on a driver mismatch as well as on `reboot-required`. The driver isn't `apt-mark hold`: each kernel's module package requires the matching driver version, so a hold would block kernel updates.
+
+### release-watch.yml
+
+Installs `/usr/local/sbin/release-watch` and `/etc/cron.d/release-watch` on nelson-nuc (Mondays 09:15). The script asks GitHub's API for `release_watch_repo`'s latest release. While it's still `release_watch_baseline`, or a newer release whose `release_watch_file` doesn't contain `release_watch_pattern`, it pushes `up` to `release_watch_push_url`; once the pattern is in the release, it pushes `down`, which is the alert. If GitHub can't be reached it pushes nothing and exits non-zero, so the Kuma monitor (Push type, heartbeat interval 8 days, 691200 s) alerts on the missed heartbeat instead. The log is `/var/log/release-watch.log`. Run `sudo release-watch` with the variables from the cron file to test.
+
+Currently watching `nextcloud/user_oidc` for `httpclient.allowlocal` (on `main` since 2026-11-22, not in v8.13.0), which Nextcloud's OIDC login through Authelia is waiting on. When that's done, rerun with `-e release_watch_state=absent` and delete the Kuma monitor.
 
 ## To do
 

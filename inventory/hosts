@@ -38,6 +38,9 @@ kirks-bar.lan
 # The router itself isn't an inventory host.
 [router_backup]
 nelson-nuc.lan
+# Host whose weekly cron watches GitHub for an upstream release we're waiting on (playbooks/release-watch.yml)
+[release_watch]
+nelson-nuc.lan
 # Hosts whose host-only secret files are backed up, age-encrypted, to the NAS nightly
 # (playbooks/secrets-backup.yml). Values are absolute paths or globs; a missing one fails the run.
 [secrets_backup]
