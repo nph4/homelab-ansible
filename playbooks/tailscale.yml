@@ -53,6 +53,7 @@
       command: tailscale version
       register: tailscale_version
       changed_when: false
+      check_mode: false
 
     - name: Report the version
       debug:
