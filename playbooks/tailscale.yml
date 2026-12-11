@@ -1,0 +1,59 @@
+# Keeps Tailscale's apt repo pointed at each host's own release, then installs the latest Tailscale.
+#
+# An Ubuntu release upgrade disables third-party sources. On 2026-09-29 the 26.04 upgrade left
+# nelson-nuc and quark-vm with a commented-out `noble` stub plus `tailscale.list.disabled`, and they
+# stayed on 1.102.4 for 2½ months. Rerun this after any release upgrade.
+#
+# 1.106+ on both ends of a connection gives post-quantum (ML-KEM-768 hybrid) WireGuard key exchange;
+# `tailscale status --json` shows the peer's Protocol as `wg-v1-ts-pqh-v1`.
+#
+# Upgrading restarts tailscaled: a few seconds without Tailscale on that host (Traefik's routes to
+# quark-vm's Tailscale IP, and the split DNS that nelson-nuc's containers use for *.local).
+# Run one host at a time: --limit <host>.
+
+- name: Tailscale apt repo and latest package
+  hosts: ubuntu:pis
+  become: true
+
+  vars:
+    tailscale_distro: "{{ ansible_distribution | lower }}"
+    tailscale_release: "{{ ansible_distribution_release }}"
+    tailscale_keyring: /usr/share/keyrings/tailscale-archive-keyring.gpg
+
+  tasks:
+    - name: Install the Tailscale signing key if it's missing
+      get_url:
+        url: "https://pkgs.tailscale.com/stable/{{ tailscale_distro }}/{{ tailscale_release }}.noarmor.gpg"
+        dest: "{{ tailscale_keyring }}"
+        mode: "0644"
+        force: false
+
+    - name: Point the Tailscale source at this host's release
+      copy:
+        dest: /etc/apt/sources.list.d/tailscale.list
+        mode: "0644"
+        content: |
+          # Tailscale packages for {{ tailscale_distro }} {{ tailscale_release }} (managed by Ansible: playbooks/tailscale.yml)
+          deb [signed-by={{ tailscale_keyring }}] https://pkgs.tailscale.com/stable/{{ tailscale_distro }} {{ tailscale_release }} main
+
+    - name: Remove the copy a release upgrade left disabled
+      file:
+        path: /etc/apt/sources.list.d/tailscale.list.disabled
+        state: absent
+
+    - name: Install the latest Tailscale
+      apt:
+        name: tailscale
+        state: latest
+        update_cache: true
+        force_apt_get: true
+      register: tailscale_apt
+
+    - name: Read the running version
+      command: tailscale version
+      register: tailscale_version
+      changed_when: false
+
+    - name: Report the version
+      debug:
+        msg: "{{ tailscale_version.stdout_lines[0] }} (upgraded: {{ tailscale_apt.changed }})"

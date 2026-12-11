@@ -36,8 +36,8 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 
 | Group | Hosts | Purpose |
 |---|---|---|
-| `pis` | Pi-hole boxes | `pihole-update.yml`, `pihole-backup.yml`, `pihole-harden.yml`, `pihole-stage.yml`, `pihole-install.yml`, `updates.yml` |
-| `ubuntu` | nelson-nuc, quark-vm, kirks-bar | `updates.yml` (also reboots on an NVIDIA driver mismatch) |
+| `pis` | Pi-hole boxes | `pihole-update.yml`, `pihole-backup.yml`, `pihole-harden.yml`, `pihole-stage.yml`, `pihole-install.yml`, `updates.yml`, `tailscale.yml` |
+| `ubuntu` | nelson-nuc, quark-vm, kirks-bar | `updates.yml` (also reboots on an NVIDIA driver mismatch), `tailscale.yml` |
 | `komodo_periphery` | docker hosts running a standalone Periphery (kirks-bar) | `komodo-periphery.yml` |
 | `docker` | children: `komodo_periphery`, `nvidia` | `docker.yml` |
 | `nvidia` | docker hosts with an NVIDIA GPU (kirks-bar) | `nvidia.yml` |
@@ -59,6 +59,7 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `docker.yml` | `docker` | Installs Docker + compose v2 and adds `docker_user` to the docker group. |
 | `komodo-periphery.yml` | `komodo_periphery` | Deploys a standalone Komodo Periphery agent. |
 | `nvidia.yml` | `nvidia` | Installs the NVIDIA driver + container toolkit so containers can use the GPU. |
+| `tailscale.yml` | `ubuntu`, `pis` | Points Tailscale's apt source at each host's release (a release upgrade disables it) and installs the latest Tailscale. 1.106+ on both ends gives post-quantum key exchange. Restarts tailscaled; run with `--limit` one host at a time. |
 | `nas-remount-restart.yml` | `nas_remount_restart` | Restarts the host's `nas_restart_containers` whenever `/mnt/nas` mounts. |
 | `db-backup.yml` | `db_backup` | Nightly dumps of labeled database containers (and labeled upload directories) to the NAS. |
 | `pihole-backup.yml` | `pis` | Nightly Pi-hole Teleporter export to the NAS. |
