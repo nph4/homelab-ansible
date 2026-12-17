@@ -6,6 +6,10 @@ services:
     image: ghcr.io/moghtech/komodo-periphery:{{ komodo_version }}
     init: true
     restart: unless-stopped
+    ## Unconfined: the docker-default AppArmor profile blocks Periphery reading host /proc entries
+    ## (ptrace read) on every stats poll, flooding the journal. Periphery holds the docker socket anyway.
+    security_opt:
+      - apparmor=unconfined
     env_file: ./compose.env
     environment:
       TZ: {{ komodo_timezone }}
