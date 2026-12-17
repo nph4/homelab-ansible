@@ -136,6 +136,7 @@ Runs Periphery as `docker_user` (compose project in that user's `~/containers/ko
 - First run on a host needs a privileged onboarding key created in Core: `-e komodo_onboarding_key=<key>`. Later runs don't; delete the key in Core once onboarding succeeds. Onboarding state is detected from `core.pub` in the `keys` volume.
 - `komodo_version` must match Core.
 - Set `komodo_mount_containers_dir=true` on the host in the inventory (as on kirks-bar) when a stack uses an absolute-path `env_file`/`secrets` under `~/containers`. It mounts that directory read-only into Periphery, whose `docker compose` runs inside its own container and can't otherwise read the file. Don't add it to the play's `vars:`, which would override the inventory.
+- Periphery runs with `security_opt: [apparmor=unconfined]` (since 2026-12-16): it bind-mounts the host `/proc`, and under Docker's `docker-default` profile every stats poll was denied `ptrace read` on host processes, flooding the journal. Periphery holds the Docker socket anyway. nelson-nuc's and quark-vm's Periphery (not managed here) have the same setting.
 - Never target nelson-nuc — its Periphery is part of the Core compose project.
 
 Background lives in the Homelab-IaC repo's `Komodo-PoC.md` / `Komodo-Migration.md`.
