@@ -8,6 +8,8 @@
 #   homelab.backup.mysql=true                      mariadb-dump of all databases as root ($MARIADB_ROOT_PASSWORD)
 #   homelab.backup.sqlite=/app/data/a.db,/b.db     sqlite3 .backup of each path (paths inside the container)
 #   homelab.backup.files=/config/uploads,/data     tar of each directory (paths inside the container)
+#   homelab.backup.latest=/backups                 tar of the newest dated dump (YYYY-MM-DD_HH-MM-SS) an app wrote
+#                                                  there itself; it must hold a COMPLETE file and be under 26 h old
 #
 # SQLite and file paths must be on a bind mount or volume; they're read from the host side. The
 # online .backup API is safe while the app is writing, so nothing is stopped.
@@ -36,6 +38,16 @@ host_path() {
 label_paths() {
     local -n out=$3
     IFS=, read -ra out <<<"$(docker inspect -f "{{index .Config.Labels \"$2\"}}" "$1")"
+}
+
+# Newest dated dump folder in a directory; fails with a reason if it's missing, unfinished or old
+latest_dump() {
+    local d
+    d=$(find "$1" -mindepth 1 -maxdepth 1 -type d -name '????-??-??_??-??-??' | sort | tail -n 1)
+    [[ -n $d ]] || { echo "no dated dump in $1"; return 1; }
+    [[ -f $d/COMPLETE ]] || { echo "$(basename "$d") is not complete"; return 1; }
+    [[ -n $(find "$d/COMPLETE" -mmin -1560) ]] || { echo "$(basename "$d") is over 26 h old"; return 1; }
+    echo "$d"
 }
 
 push() {
@@ -134,6 +146,32 @@ for c in $(docker ps --filter label=homelab.backup.files --format '{{.Names}}');
         # Archive paths are relative to the directory's parent, e.g. uploads/images/...
         if tar -czf "$out" -C "$(dirname "$src")" "$(basename "$src")" && cp "$out" "$dest/"; then
             log "ok   $c $p ($(du -h "$out" | cut -f1))"
+            count=$((count + 1))
+        else
+            log "FAIL $c: $p"
+            failed=1
+        fi
+    done
+done
+
+for c in $(docker ps --filter label=homelab.backup.latest --format '{{.Names}}'); do
+    label_paths "$c" homelab.backup.latest paths
+    for p in "${paths[@]}"; do
+        src=$(host_path "$c" "$p")
+        if [[ -z $src || ! -d $src ]]; then
+            log "FAIL $c: $p is not a directory on a mount"
+            failed=1
+            continue
+        fi
+        if ! dump=$(latest_dump "$src"); then
+            log "FAIL $c $p: $dump"
+            failed=1
+            continue
+        fi
+        out="$work/$c.$(basename "$p").tar.gz"
+        # The archive holds the dated folder itself, e.g. 2026-12-22_00-15-00/Stack.gz
+        if tar -czf "$out" -C "$src" "$(basename "$dump")" && cp "$out" "$dest/"; then
+            log "ok   $c $p/$(basename "$dump") ($(du -h "$out" | cut -f1))"
             count=$((count + 1))
         else
             log "FAIL $c: $p"
