@@ -1,0 +1,31 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Run daily by the self-hosted Renovate in nph4/Homelab-IaC (stacks/nelson-nuc/renovate). Tracks only Komodo's version; nothing deploys from this repo by itself.",
+  "extends": ["config:recommended"],
+  "timezone": "America/Los_Angeles",
+  "labels": ["dependencies"],
+  "assignees": ["nph4"],
+  "automerge": false,
+  "dependencyDashboard": false,
+  "enabledManagers": ["custom.regex"],
+  "customManagers": [
+    {
+      "description": "Komodo Periphery's version, which must match Core on nelson-nuc",
+      "customType": "regex",
+      "managerFilePatterns": ["/^playbooks/komodo-periphery\\.yml$/"],
+      "matchStrings": ["komodo_version:\\s*\"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "ghcr.io/moghtech/komodo-periphery",
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Merging deploys nothing: the PR is the reminder and checklist for a manual upgrade",
+      "matchPackageNames": ["ghcr.io/moghtech/komodo-periphery"],
+      "commitMessageTopic": "Komodo",
+      "prBodyNotes": [
+        "**Merging this deploys nothing.** Upgrade by hand; Core and all three Periphery agents must end up on the same version. Read the release notes for every version in the jump, then:\n\n1. Back up Komodo's Mongo database on nelson-nuc, plus its `compose.yml` and `compose.env`.\n2. nelson-nuc: Core and its Periphery (`/home/nelson/containers/komodo/`, outside Git). Keep Mongo on 8.2.x, never `mongo:8.0`.\n3. quark-vm: Periphery (`/home/quark/containers/komodo-periphery/`, outside Git).\n4. kirks-bar: merge this, then run `playbooks/komodo-periphery.yml`.\n5. Keep `apparmor=unconfined` on every Periphery.\n6. Check `docker compose version` inside Periphery, and update `COMPOSE_VERSION`/`COMPOSE_SHA256` in Homelab-IaC's CI if it changed."
+      ]
+    }
+  ]
+}

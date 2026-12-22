@@ -141,6 +141,8 @@ Runs Periphery as `docker_user` (compose project in that user's `~/containers/ko
 
 Background lives in the Homelab-IaC repo's `Komodo-PoC.md` / `Komodo-Migration.md`.
 
+Renovate (run daily from `nph4/Homelab-IaC`, rules in this repo's `renovate.json`) opens a PR when Komodo has a new version. Merging it only changes `komodo_version`; the upgrade itself is by hand, following the checklist in the PR.
+
 ### nvidia.yml
 
 Installs the headless NVIDIA driver (`nvidia_driver_branch`, default `580-server`, the last branch that supports Pascal cards like kirks-bar's Quadro P1000) with Canonical's prebuilt kernel modules instead of DKMS. It also blacklists nouveau, installs `nvidia-container-toolkit` from NVIDIA's apt repo, and registers the `nvidia` runtime with Docker. The first run reboots the host to load the driver, then checks `nvidia-smi` on the host and in a container. Imports `docker.yml` first.
