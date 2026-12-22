@@ -11,13 +11,16 @@
   hosts: db_backup
   become: true
 
+  vars_files:
+    - /etc/ansible/secrets/push_urls.yml  # control node only: the URLs hold tokens and this repo is public
+
   vars:
     db_backup_dest: /mnt/nas/backups/db
     db_backup_keep: 14
     db_backup_minute: "30"
     db_backup_hour: "0"
-    # Optional Uptime Kuma push monitor URL (without query string); empty disables it
-    db_backup_push_url: ""
+    # Uptime Kuma push monitor URL, from the control node's push_urls.yml; no entry fails the run, "" disables it
+    db_backup_push_url: "{{ push_urls[inventory_hostname].db_backup }}"
 
   tasks:
     - name: Install sqlite3 and jq
@@ -32,6 +35,7 @@
         mode: "0755"
 
     - name: Schedule it
+      diff: false  # the push URL holds a token
       copy:
         dest: /etc/cron.d/db-backup
         mode: "0644"

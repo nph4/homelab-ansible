@@ -13,6 +13,9 @@
   hosts: router_backup
   become: true
 
+  vars_files:
+    - /etc/ansible/secrets/push_urls.yml  # control node only: the URLs hold tokens and this repo is public
+
   vars:
     router_backup_dest: /mnt/nas/backups/router
     router_backup_keep: 30
@@ -22,8 +25,8 @@
     router_backup_target: Ansible@router.lan
     router_backup_key: /home/nelson/containers/ansible/ssh/id_ed25519
     router_backup_known_hosts: /home/nelson/containers/ansible/ssh/known_hosts
-    # Optional Uptime Kuma push monitor URL (without query string); empty disables it
-    router_backup_push_url: ""
+    # Uptime Kuma push monitor URL, from the control node's push_urls.yml; no entry fails the run, "" disables it
+    router_backup_push_url: "{{ push_urls[inventory_hostname].router_backup }}"
 
   tasks:
     - name: Install the backup script
@@ -33,6 +36,7 @@
         mode: "0755"
 
     - name: Schedule it
+      diff: false  # the push URL holds a token
       copy:
         dest: /etc/cron.d/router-backup
         mode: "0644"

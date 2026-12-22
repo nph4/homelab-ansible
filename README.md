@@ -70,6 +70,19 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `pihole-stage.yml` | `pis` | Before reflashing the Pi-hole Pi: copies its Tailscale state and NAS credentials to the control node. |
 | `pihole-install.yml` | `pis` | Sets up a freshly flashed Pi-hole Pi: NAS mount, Tailscale (old identity), Pi-hole from the latest Teleporter export. |
 
+### Push monitor URLs
+
+`db-backup.yml`, `secrets-backup.yml`, `pihole-backup.yml`, `router-backup.yml` and `release-watch.yml` read their Uptime Kuma push URLs from `/etc/ansible/secrets/push_urls.yml` on the control node (mode 600; host path `/home/nelson/containers/ansible/data/secrets/`, in nelson-nuc's nightly secrets backup). They're not in Git because this repo is public and each URL holds a token. The file is keyed by inventory hostname, then playbook, with the URL without its query string:
+
+```yaml
+push_urls:
+  nelson-nuc.lan:
+    db_backup: "https://kuma.example/api/push/<token>"
+    secrets_backup: ""   # no monitor
+```
+
+A host or playbook without an entry fails the run before its cron file is touched. After adding a host or resetting a token in Kuma, update this file and rerun the playbook.
+
 ### nas-remount-restart.yml
 
 A container that binds a subdirectory of the NAS share (e.g. `/mnt/nas/media/Books`) keeps whatever was there when it started: the empty mount point if the share wasn't mounted yet, or the old mount after a remount. `rslave` doesn't help, since the remount happens at `/mnt/nas`, above the bind. The playbook installs `nas-remount-restart.service`, `WantedBy=mnt-nas.mount`, which runs `docker restart` on the host's `nas_restart_containers` (container names, set per host in the inventory) each time the share mounts. Installing it restarts nothing.
@@ -84,13 +97,13 @@ Installs `/usr/local/sbin/db-backup` and `/etc/cron.d/db-backup` (00:30 daily: b
 - `homelab.backup.files=/path/dir,/path/dir2`: a `tar.gz` of each directory (paths inside the container, on a bind mount or volume), for files an app keeps outside its database, such as uploads. Archive paths start at the directory's own name.
 - `homelab.backup.latest=/path/dir`: a `tar.gz` of only the newest dated folder (`YYYY-MM-DD_HH-MM-SS`) in a directory where the app writes its own dumps. It fails if that folder has no `COMPLETE` file or is over 26 h old. Used by Komodo's Core (`/backups`), whose own dump runs at 00:15; its `Stats.gz` (CPU/disk history) isn't included.
 
-Dumps are gzipped into `/mnt/nas/backups/db/<host>/<YYYY-MM-DD>/`, keeping the newest 14 days (`db_backup_keep`). If `/mnt/nas` isn't mounted, the script exits without writing anything. The log is `/var/log/db-backup.log`, and the exit status is non-zero if any dump failed. Set `db_backup_push_url` to an Uptime Kuma push monitor URL to be alerted on failures or missed runs. Run `sudo db-backup` on a host to test.
+Dumps are gzipped into `/mnt/nas/backups/db/<host>/<YYYY-MM-DD>/`, keeping the newest 14 days (`db_backup_keep`). If `/mnt/nas` isn't mounted, the script exits without writing anything. The log is `/var/log/db-backup.log`, and the exit status is non-zero if any dump failed. An Uptime Kuma push monitor alerts on failures or missed runs (see *Push monitor URLs*). Run `sudo db-backup` on a host to test.
 
 Restore: `zcat <c>.sql.gz | docker exec -i <c> psql -U <user> -d postgres` into a fresh (empty-volume) container. For MariaDB, `zcat <c>.sql.gz | docker exec -i <c> sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot'`. For SQLite, stop the app and replace the file with the gunzipped copy, removing any `-wal`/`-shm` next to it. For files, stop the app and `tar -xzf` the archive into the directory's parent. For Komodo, see BookStack's *Restore from the nightly backups*: it also needs `encryption.key` and `core.key` from the secrets backup.
 
 ### Secrets backups (secrets-backup.yml)
 
-Each night at 00:40, `/usr/local/sbin/secrets-backup` tars the host's `secrets_backup_paths` (inventory; absolute paths or globs, rendered to `/etc/secrets-backup/paths`) and pipes the tar straight into `age`, encrypting it to the public key(s) in `secrets_backup_recipients`. The output is `/mnt/nas/backups/secrets/<host>/secrets_<YYYY-MM-DD>.tar.age`, keeping the newest 30 (`secrets_backup_keep`). No plaintext is written to disk. **The private key is on no homelab host** (it's in the password manager), so the NAS, CrashPlan and the other hosts only ever see ciphertext. A listed path that's missing fails the run (non-zero exit, `down` push) but the rest is still backed up. When a new host-only secret is added, add its path to the inventory and rerun the playbook. The log is `/var/log/secrets-backup.log`. Set `secrets_backup_push_url` for an Uptime Kuma push monitor. Run `sudo secrets-backup` to test.
+Each night at 00:40, `/usr/local/sbin/secrets-backup` tars the host's `secrets_backup_paths` (inventory; absolute paths or globs, rendered to `/etc/secrets-backup/paths`) and pipes the tar straight into `age`, encrypting it to the public key(s) in `secrets_backup_recipients`. The output is `/mnt/nas/backups/secrets/<host>/secrets_<YYYY-MM-DD>.tar.age`, keeping the newest 30 (`secrets_backup_keep`). No plaintext is written to disk. **The private key is on no homelab host** (it's in the password manager), so the NAS, CrashPlan and the other hosts only ever see ciphertext. A listed path that's missing fails the run (non-zero exit, `down` push) but the rest is still backed up. When a new host-only secret is added, add its path to the inventory and rerun the playbook. The log is `/var/log/secrets-backup.log`. It pushes to Uptime Kuma like `db-backup`. Run `sudo secrets-backup` to test.
 
 Restore, on a machine with the private key in `key.txt`: `age -d -i key.txt secrets_<date>.tar.age | tar -tvf -` to list, or `| tar -xf - -C <dir>` to extract (archive paths are relative to `/`). To change keys, add the new public key to `secrets_backup_recipients`, rerun the playbook, and remove the old one once you no longer need the older archives.
 

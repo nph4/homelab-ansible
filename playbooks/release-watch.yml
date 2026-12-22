@@ -12,6 +12,9 @@
   hosts: release_watch
   become: true
 
+  vars_files:
+    - /etc/ansible/secrets/push_urls.yml  # control node only: the URLs hold tokens and this repo is public
+
   vars:
     release_watch_state: present
     release_watch_repo: nextcloud/user_oidc
@@ -23,7 +26,7 @@
     release_watch_hour: "9"
     release_watch_weekday: "1"
     # Uptime Kuma push monitor URL (without query string); empty disables it
-    release_watch_push_url: ""
+    release_watch_push_url: "{{ push_urls[inventory_hostname].release_watch }}"
 
   tasks:
     - name: Install the script
@@ -34,6 +37,7 @@
       when: release_watch_state == "present"
 
     - name: Schedule it
+      diff: false  # the push URL holds a token
       copy:
         dest: /etc/cron.d/release-watch
         mode: "0644"
