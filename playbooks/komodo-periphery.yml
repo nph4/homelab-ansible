@@ -17,7 +17,7 @@
   become_user: "{{ docker_user }}"
   vars:
     # Must match the Core version on nelson-nuc
-    komodo_version: "2.3.3"
+    komodo_version: "2.4.0"
     # Core's LAN-bound address (nelson-nuc). Off-LAN hosts can reach it over the tailnet via nelson-nuc's subnet route
     komodo_core_address: "192.168.88.101:9120"
     komodo_server_name: "{{ inventory_hostname_short }}"
