@@ -24,7 +24,7 @@
       "matchPackageNames": ["ghcr.io/moghtech/komodo-periphery"],
       "commitMessageTopic": "Komodo",
       "prBodyNotes": [
-        "**Merging this deploys nothing.** Upgrade by hand; Core and all three Periphery agents must end up on the same version. Read the release notes for every version in the jump, then:\n\n1. Back up Komodo's Mongo database on nelson-nuc, plus its `compose.yml` and `compose.env`.\n2. nelson-nuc: Core and its Periphery (`/home/nelson/containers/komodo/`, outside Git). Keep Mongo on 8.2.x, never `mongo:8.0`.\n3. quark-vm: Periphery (`/home/quark/containers/komodo-periphery/`, outside Git).\n4. kirks-bar: merge this, then run `playbooks/komodo-periphery.yml`.\n5. Keep `apparmor=unconfined` on every Periphery.\n6. Check `docker compose version` inside Periphery, and update `COMPOSE_VERSION`/`COMPOSE_SHA256` in Homelab-IaC's CI if it changed."
+        "**Merging this deploys nothing.** Upgrade by hand; Core and all three Periphery agents must end up on the same version. Read the release notes for every version in the jump, then:\n\n1. Back up Komodo's Mongo database on nelson-nuc, plus its `compose.yml`, `core.env`, `periphery.env` and the `komodo_keys` volume.\n2. nelson-nuc: Core and its Periphery (`/home/nelson/containers/komodo/`, outside Git). Keep Mongo on 8.2.x, never `mongo:8.0`.\n3. quark-vm: Periphery (`/home/quark/containers/komodo-periphery/`, outside Git).\n4. kirks-bar: merge this, then run `playbooks/komodo-periphery.yml`.\n5. Keep `apparmor=unconfined` on every Periphery.\n6. Check `docker compose version` inside Periphery, and update `COMPOSE_VERSION`/`COMPOSE_SHA256` in Homelab-IaC's CI if it changed."
       ]
     }
   ]
