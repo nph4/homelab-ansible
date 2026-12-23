@@ -81,7 +81,7 @@ push_urls:
     secrets_backup: ""   # no monitor
 ```
 
-A host or playbook without an entry fails the run before its cron file is touched. After adding a host or resetting a token in Kuma, update this file and rerun the playbook. nelson-nuc, quark-vm and kirks-bar share one `db-backup` and one `secrets-backup` monitor, so a new token goes on all three hosts' lines. In Kuma, save the monitor after resetting its token, or the old one stays active.
+A host or playbook without an entry fails the run before its cron file is touched. After adding a host or resetting a token in Kuma, update this file and rerun the playbook. Each host has its own monitor per job (`db-backup quark-vm`, `secrets-backup kirks-bar`, ...): on a shared one, one host's `up` hides another's failure. In Kuma, save the monitor after resetting its token, or the old one stays active.
 
 ### nas-remount-restart.yml
 
