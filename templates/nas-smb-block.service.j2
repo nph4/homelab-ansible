@@ -1,0 +1,25 @@
+# Managed by homelab-ansible (playbooks/nas-smb-block.yml)
+[Unit]
+Description=Block containers from the NAS's SMB ports
+# Docker creates DOCKER-USER, so run after it, and again whenever it restarts
+After=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# "-" lines may fail: the chain already exists, or the jump isn't there yet
+ExecStart=-/usr/sbin/iptables -w -N NAS-SMB
+ExecStart=/usr/sbin/iptables -w -F NAS-SMB
+# Docker bridges only: nelson-nuc also forwards tailnet clients to the LAN
+{% for bridge in ['br-+', 'docker0'] %}
+ExecStart=/usr/sbin/iptables -w -A NAS-SMB -i {{ bridge }} -d {{ nas_smb_block_ip }} -p tcp -j REJECT --reject-with tcp-reset
+{% endfor %}
+ExecStart=-/usr/sbin/iptables -w -D DOCKER-USER -p tcp -m multiport --dports 139,445 -j NAS-SMB
+ExecStart=/usr/sbin/iptables -w -I DOCKER-USER 1 -p tcp -m multiport --dports 139,445 -j NAS-SMB
+ExecStop=-/usr/sbin/iptables -w -D DOCKER-USER -p tcp -m multiport --dports 139,445 -j NAS-SMB
+ExecStop=-/usr/sbin/iptables -w -F NAS-SMB
+ExecStop=-/usr/sbin/iptables -w -X NAS-SMB
+
+[Install]
+WantedBy=docker.service

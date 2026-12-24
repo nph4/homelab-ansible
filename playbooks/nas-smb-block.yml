@@ -1,0 +1,42 @@
+# Stop containers from opening SMB connections (TCP 139/445) to the NAS.
+#
+# TrueNAS CORE 13.0's Samba no longer gets security fixes (CVE-2026-125632), and any container,
+# including the internet-facing ones, could otherwise reach it through the host.
+#
+# The rule sits in Docker's DOCKER-USER chain, which only sees forwarded traffic. The host's own
+# /mnt/nas mount doesn't pass through it, so containers that bind /mnt/nas keep working.
+#
+# Undo on a host: systemctl disable --now nas-smb-block
+
+- name: Block containers from the NAS's SMB ports
+  hosts: nas_smb_block
+  become: true
+  vars:
+    nas_smb_block_ip: 192.168.88.68
+
+  tasks:
+    - name: Install the firewall unit
+      template:
+        src: ../templates/nas-smb-block.service.j2
+        dest: /etc/systemd/system/nas-smb-block.service
+        mode: "0644"
+      register: unit
+
+    - name: Enable and apply it
+      systemd:
+        name: nas-smb-block.service
+        enabled: true
+        daemon_reload: true
+        state: "{{ 'restarted' if unit is changed else 'started' }}"
+      when: not ansible_check_mode
+
+    - name: Check that the rule is in place
+      command: iptables -w -C DOCKER-USER -p tcp -m multiport --dports 139,445 -j NAS-SMB
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Check that the host can still open the NAS's SMB port
+      wait_for:
+        host: "{{ nas_smb_block_ip }}"
+        port: 445
+        timeout: 5
