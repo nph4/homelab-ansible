@@ -35,6 +35,12 @@ nelson-nuc.lan
 quark-vm.lan
 kirks-bar.lan
 
+# Docker hosts with the weekly cleanup of unused containers, images and unnamed volumes (playbooks/docker-prune.yml)
+[docker_prune]
+nelson-nuc.lan
+quark-vm.lan
+kirks-bar.lan
+
 # Hosts whose labeled database containers are dumped to the NAS nightly (playbooks/db-backup.yml)
 [db_backup]
 nelson-nuc.lan

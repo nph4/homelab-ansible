@@ -43,6 +43,7 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `nvidia` | docker hosts with an NVIDIA GPU (kirks-bar) | `nvidia.yml` |
 | `nas_remount_restart` | hosts with containers binding `/mnt/nas` subdirectories (nelson-nuc, quark-vm, kirks-bar) | `nas-remount-restart.yml` |
 | `nas_smb_block` | Docker hosts whose containers are blocked from the NAS's SMB ports (nelson-nuc, quark-vm, kirks-bar) | `nas-smb-block.yml` |
+| `docker_prune` | Docker hosts with the weekly cleanup (nelson-nuc, quark-vm, kirks-bar) | `docker-prune.yml` |
 | `db_backup` | docker hosts with database containers to back up (nelson-nuc, quark-vm, kirks-bar) | `db-backup.yml` |
 | `router_backup` | the host that backs up the MikroTik router over SSH (nelson-nuc) | `router-backup.yml` |
 | `secrets_backup` | hosts with host-only secret files, listed per host in `secrets_backup_paths` (nelson-nuc, quark-vm, kirks-bar) | `secrets-backup.yml` |
@@ -63,6 +64,7 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `tailscale.yml` | `ubuntu`, `pis` | Points Tailscale's apt source at each host's release (a release upgrade disables it) and installs the latest Tailscale. 1.106+ on both ends gives post-quantum key exchange. Restarts tailscaled; run with `--limit` one host at a time. |
 | `nas-remount-restart.yml` | `nas_remount_restart` | Restarts the host's `nas_restart_containers` whenever `/mnt/nas` mounts. |
 | `nas-smb-block.yml` | `nas_smb_block` | Blocks containers from the NAS's SMB ports (139/445). |
+| `docker-prune.yml` | `docker_prune` | Weekly removal of stopped containers, untagged images, unused networks, build cache and unnamed volumes. |
 | `db-backup.yml` | `db_backup` | Nightly dumps of labeled database containers (and labeled upload directories) to the NAS. |
 | `pihole-backup.yml` | `pis` | Nightly Pi-hole Teleporter export to the NAS. |
 | `router-backup.yml` | `router_backup` | Nightly MikroTik router export + binary backup to the NAS. |
@@ -92,6 +94,12 @@ A container that binds a subdirectory of the NAS share (e.g. `/mnt/nas/media/Boo
 ### nas-smb-block.yml
 
 Installs `nas-smb-block.service`, which rejects TCP 139/445 from Docker bridge networks to the NAS (`nas_smb_block_ip`). It's there because TrueNAS CORE's Samba no longer gets security fixes, and a hacked container could otherwise attack it. The rule is in the `DOCKER-USER` chain and is reapplied whenever Docker starts. It only sees forwarded traffic, so the host's own `/mnt/nas` mount, and containers that bind it, aren't affected; neither are tailnet clients using nelson-nuc's subnet route. A container with `network_mode: host` isn't covered, and one that needs to speak SMB to the NAS itself won't work. Undo with `systemctl disable --now nas-smb-block`.
+
+### docker-prune.yml
+
+Installs `/usr/local/sbin/docker-prune` and `/etc/cron.d/docker-prune` (Sundays 03:15). The script runs `docker system prune -f` and `docker volume prune -f`: stopped containers, unused networks, untagged images, build cache, and unused **unnamed** volumes. **Unused named volumes are never deleted**, only listed in the log (`/var/log/docker-prune.log`), because one can be real data left behind by a renamed stack. Look inside before removing one with `docker volume rm`. Don't add `-a` to the volume prune: it includes named volumes.
+
+A stopped container is removed first, so its unnamed volumes go in the same run. Data worth keeping belongs in a named volume or a bind mount. There's no Uptime Kuma monitor; the exit status is non-zero if a step failed. Run `sudo docker-prune` to test.
 
 ### db-backup.yml
 

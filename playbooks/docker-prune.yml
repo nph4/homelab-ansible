@@ -1,0 +1,44 @@
+# Weekly Docker cleanup on every Docker host.
+#
+# Installs /usr/local/sbin/docker-prune and a root cron entry. It removes stopped containers, unused
+# networks, untagged images, build cache and unused unnamed volumes. Unused named volumes are only listed
+# in the log, never deleted. Installing it runs nothing; run `sudo docker-prune` to test.
+
+- name: Weekly Docker cleanup
+  hosts: docker_prune
+  become: true
+
+  vars:
+    # Sundays 03:15 (host time, America/Los_Angeles): after 03:00, since DST changeovers skip or repeat 01:00-03:00
+    docker_prune_minute: "15"
+    docker_prune_hour: "3"
+    docker_prune_weekday: "0"
+
+  tasks:
+    - name: Install the script
+      copy:
+        src: ../files/docker-prune.sh
+        dest: /usr/local/sbin/docker-prune
+        mode: "0755"
+
+    - name: Schedule it
+      copy:
+        dest: /etc/cron.d/docker-prune
+        mode: "0644"
+        content: |
+          # Managed by homelab-ansible (playbooks/docker-prune.yml)
+          PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          {{ docker_prune_minute }} {{ docker_prune_hour }} * * {{ docker_prune_weekday }} root /usr/local/sbin/docker-prune >>/var/log/docker-prune.log 2>&1
+
+    - name: Rotate its log
+      copy:
+        dest: /etc/logrotate.d/docker-prune
+        mode: "0644"
+        content: |
+          /var/log/docker-prune.log {
+              monthly
+              rotate 6
+              compress
+              missingok
+              notifempty
+          }
