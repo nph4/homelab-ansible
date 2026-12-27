@@ -63,8 +63,20 @@ fi
 mkdir -p "$dest"
 tmp="$dest/.secrets.tar.age.tmp"
 trap 'rm -f "$tmp"' EXIT
-if tar -C / -cf - -- "${paths[@]}" | age -R "$conf/recipients" -o "$tmp" &&
-    [[ $(head -c 21 "$tmp") == age-encryption.org/v1 ]]; then
+
+# tar fails if a file changes while it's being read, which a running app's files can (CrashPlan), so try again
+written=0
+for attempt in 1 2 3; do
+    ((attempt == 1)) || sleep 10
+    if tar -C / -cf - -- "${paths[@]}" | age -R "$conf/recipients" >"$tmp" &&
+        [[ $(head -c 21 "$tmp") == age-encryption.org/v1 ]]; then
+        written=1
+        break
+    fi
+    log "WARN: tar/age attempt $attempt failed"
+done
+
+if ((written)); then
     mv -f "$tmp" "$out"
     log "ok   ${#paths[@]} paths -> $out ($(du -h "$out" | cut -f1))"
 else
