@@ -13,6 +13,8 @@ kirks-bar.lan
 [komodo_periphery]
 kirks-bar.lan docker_user='kirk' komodo_mount_containers_dir=true
 # Hosts that get Docker Engine + compose v2 from playbooks/docker.yml
+[docker]
+quark-vm.lan docker_user='quark'
 [docker:children]
 komodo_periphery
 nvidia

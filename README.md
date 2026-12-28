@@ -39,7 +39,7 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `pis` | Pi-hole boxes | `pihole-update.yml`, `pihole-backup.yml`, `pihole-harden.yml`, `pihole-stage.yml`, `pihole-install.yml`, `updates.yml`, `tailscale.yml` |
 | `ubuntu` | nelson-nuc, quark-vm, kirks-bar | `updates.yml` (also reboots on an NVIDIA driver mismatch), `tailscale.yml` |
 | `komodo_periphery` | docker hosts running a standalone Periphery (kirks-bar) | `komodo-periphery.yml` |
-| `docker` | children: `komodo_periphery`, `nvidia` | `docker.yml` |
+| `docker` | quark-vm, plus children `komodo_periphery`, `nvidia` | `docker.yml` |
 | `nvidia` | docker hosts with an NVIDIA GPU (kirks-bar) | `nvidia.yml` |
 | `nas_remount_restart` | hosts with containers binding `/mnt/nas` subdirectories (nelson-nuc, quark-vm, kirks-bar) | `nas-remount-restart.yml` |
 | `nas_smb_block` | Docker hosts whose containers are blocked from the NAS's SMB ports (nelson-nuc, quark-vm, kirks-bar) | `nas-smb-block.yml` |
