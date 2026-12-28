@@ -45,7 +45,9 @@ kirks-bar.lan
 
 # Hosts that email about failing disks (playbooks/smart-alerts.yml)
 [smart_alerts]
+nelson-nuc.lan
 quark-vm.lan
+kirks-bar.lan
 
 # Hosts whose labeled database containers are dumped to the NAS nightly (playbooks/db-backup.yml)
 [db_backup]

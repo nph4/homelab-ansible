@@ -44,7 +44,7 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `nas_remount_restart` | hosts with containers binding `/mnt/nas` subdirectories (nelson-nuc, quark-vm, kirks-bar) | `nas-remount-restart.yml` |
 | `nas_smb_block` | Docker hosts whose containers are blocked from the NAS's SMB ports (nelson-nuc, quark-vm, kirks-bar) | `nas-smb-block.yml` |
 | `docker_prune` | Docker hosts with the weekly cleanup (nelson-nuc, quark-vm, kirks-bar) | `docker-prune.yml` |
-| `smart_alerts` | hosts that email about failing disks (quark-vm) | `smart-alerts.yml` |
+| `smart_alerts` | hosts that email about failing disks (nelson-nuc, quark-vm, kirks-bar) | `smart-alerts.yml` |
 | `db_backup` | docker hosts with database containers to back up (nelson-nuc, quark-vm, kirks-bar) | `db-backup.yml` |
 | `router_backup` | the host that backs up the MikroTik router over SSH (nelson-nuc) | `router-backup.yml` |
 | `secrets_backup` | hosts with host-only secret files, listed per host in `secrets_backup_paths` (nelson-nuc, quark-vm, kirks-bar) | `secrets-backup.yml` |
