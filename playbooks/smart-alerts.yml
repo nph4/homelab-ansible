@@ -1,0 +1,113 @@
+# Email alerts about failing disks: smartd, sending through msmtp and Cloudflare Email Sending.
+#
+# smartd checks every SMART-capable disk each 30 minutes (its default) and mails when the health check
+# fails, an error count or a bad-sector count rises, a self-test fails, or a disk reaches
+# smart_temp_crit. Repeats come after 1, 2, 4, ... days. Self-tests: short daily at 04:00, long
+# Saturdays at 05:00 (outside the 01:00-03:00 DST window).
+#
+# After a change, `-e smart_alerts_test=true` sends one test mail per disk, through the same script.
+
+- name: Email alerts about failing disks
+  hosts: smart_alerts
+  become: true
+
+  vars_files:
+    - /etc/ansible/secrets/smtp.yml  # control node only (README, smart-alerts.yml): smtp_password, alert_mail_to
+
+  vars:
+    smtp_host: smtp.mx.cloudflare.net
+    smtp_port: 465
+    smtp_user: api_token
+    alert_mail_from: "{{ inventory_hostname_short }}@notify.nelsonhickman.com"
+    smart_temp_crit: 70
+    smart_alerts_test: false
+    smart_directives: >-
+      -a -o on -S on -n standby,q -W 0,0,{{ smart_temp_crit }}
+      -s (S/../.././04|L/../../6/05)
+      -m <nomailer> -M exec /usr/local/sbin/smartd-mail
+
+  tasks:
+    # Without recommends: they would bring in a full mail server
+    - name: Install smartmontools and msmtp
+      apt:
+        name: [smartmontools, msmtp, ca-certificates]
+        install_recommends: false
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: SMTP settings (root only, holds the token)
+      diff: false
+      no_log: true
+      copy:
+        dest: /etc/msmtprc
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          # Managed by homelab-ansible (playbooks/smart-alerts.yml)
+          defaults
+          auth on
+          tls on
+          tls_starttls off
+          timeout 30
+          syslog on
+
+          account default
+          host {{ smtp_host }}
+          port {{ smtp_port }}
+          user {{ smtp_user }}
+          password "{{ smtp_password }}"
+          from {{ alert_mail_from }}
+
+    - name: Alert address (root only)
+      diff: false
+      no_log: true
+      copy:
+        dest: /etc/smartd-mail-to
+        mode: "0600"
+        content: "{{ alert_mail_to }}\n"
+
+    - name: Mail script that smartd runs
+      copy:
+        src: ../files/smartd-mail.sh
+        dest: /usr/local/sbin/smartd-mail
+        mode: "0755"
+
+    - name: Configure smartd
+      copy:
+        dest: /etc/smartd.conf
+        mode: "0644"
+        content: |
+          # Managed by homelab-ansible (playbooks/smart-alerts.yml)
+          DEVICESCAN {{ smart_directives }} -M diminishing
+      register: smartd_conf
+
+    - name: Enable smartd
+      systemd:
+        name: smartmontools.service
+        enabled: true
+        state: "{{ 'restarted' if smartd_conf is changed else 'started' }}"
+      when: not ansible_check_mode
+
+    - name: Check that smartd is still running and monitors a disk
+      shell: >-
+        sleep 3; systemctl is-active smartmontools.service &&
+        journalctl -u smartmontools.service -b --no-pager | grep -E 'Monitoring [0-9]+ ' | tail -1 | grep -vE 'Monitoring 0 ATA.* 0 NVMe'
+      changed_when: false
+      when: not ansible_check_mode
+
+    # smartd only warns about a failed mail script, so the script's own log line is what counts
+    - name: Send a test mail
+      shell: |
+        set -eu
+        c=$(mktemp); trap 'rm -f "$c"' EXIT
+        since=$(date '+%F %T')
+        echo 'DEVICESCAN {{ smart_directives }} -M test' > "$c"
+        smartd -q onecheck -c "$c" >/dev/null
+        sleep 1
+        journalctl -t smartd-mail --since "$since" --no-pager -o cat | tee /dev/stderr | grep -q '^sent: '
+        ! journalctl -t smartd-mail --since "$since" --no-pager -o cat | grep -q '^FAILED: '
+      args:
+        executable: /bin/bash
+      changed_when: false
+      when: smart_alerts_test | bool and not ansible_check_mode

@@ -44,6 +44,7 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `nas_remount_restart` | hosts with containers binding `/mnt/nas` subdirectories (nelson-nuc, quark-vm, kirks-bar) | `nas-remount-restart.yml` |
 | `nas_smb_block` | Docker hosts whose containers are blocked from the NAS's SMB ports (nelson-nuc, quark-vm, kirks-bar) | `nas-smb-block.yml` |
 | `docker_prune` | Docker hosts with the weekly cleanup (nelson-nuc, quark-vm, kirks-bar) | `docker-prune.yml` |
+| `smart_alerts` | hosts that email about failing disks (quark-vm) | `smart-alerts.yml` |
 | `db_backup` | docker hosts with database containers to back up (nelson-nuc, quark-vm, kirks-bar) | `db-backup.yml` |
 | `router_backup` | the host that backs up the MikroTik router over SSH (nelson-nuc) | `router-backup.yml` |
 | `secrets_backup` | hosts with host-only secret files, listed per host in `secrets_backup_paths` (nelson-nuc, quark-vm, kirks-bar) | `secrets-backup.yml` |
@@ -64,6 +65,7 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `tailscale.yml` | `ubuntu`, `pis` | Points Tailscale's apt source at each host's release (a release upgrade disables it) and installs the latest Tailscale. 1.106+ on both ends gives post-quantum key exchange. Restarts tailscaled; run with `--limit` one host at a time. |
 | `nas-remount-restart.yml` | `nas_remount_restart` | Restarts the host's `nas_restart_containers` whenever `/mnt/nas` mounts. |
 | `nas-smb-block.yml` | `nas_smb_block` | Blocks containers from the NAS's SMB ports (139/445). |
+| `smart-alerts.yml` | `smart_alerts` | Emails when a disk is failing (`smartd`, sent through Cloudflare with `msmtp`). |
 | `docker-prune.yml` | `docker_prune` | Weekly removal of stopped containers, untagged images, unused networks, build cache and unnamed volumes. |
 | `db-backup.yml` | `db_backup` | Nightly dumps of labeled database containers (and labeled upload directories) to the NAS. |
 | `pihole-backup.yml` | `pis` | Nightly Pi-hole Teleporter export to the NAS. |
@@ -150,6 +152,14 @@ The router (MikroTik hEX, `router.lan`) isn't in the inventory and can't write t
 - `router_<date>.backup`: `/system backup save dont-encrypt=yes`, checked for the unencrypted-backup header. A full backup, users and passwords included, but only restorable onto this router model (*Files* > upload, then `/system backup load`). It's unencrypted, like the database dumps next to it.
 
 The binary backup is saved on the router's flash first (16 MiB, about 3.6 MiB free) and deleted there after it's copied, also when a run fails. Needs `/mnt/nas` mounted on nelson-nuc; if it isn't, the script exits without writing anything. Log (`/var/log/router-backup.log`), exit status and `router_backup_push_url` work like `db-backup`. Run `sudo router-backup` to test.
+
+### smart-alerts.yml
+
+`smartd` checks each disk every 30 minutes and runs self-tests: a short one daily at 04:00, a long one Saturdays at 05:00. Alerts go through `/usr/local/sbin/smartd-mail` and `msmtp` to Cloudflare Email Sending, from `<host>@notify.nelsonhickman.com`. `journalctl -t smartd-mail` shows each one as `sent` or `FAILED`.
+
+The token and the address aren't in this public repo: they're in `/etc/ansible/secrets/smtp.yml` on the control node (`smtp_password`, `alert_mail_to`), and the play copies them to root-only files on the host. The address must be a verified destination in Cloudflare. It's the token other services share, so after rotating it, update that file and rerun the playbook.
+
+Send a test mail with `-e smart_alerts_test=true`.
 
 ### docker.yml
 
