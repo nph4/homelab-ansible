@@ -55,9 +55,18 @@ nelson-nuc.lan
 quark-vm.lan
 kirks-bar.lan
 # Host whose cron backs up the MikroTik router over SSH (playbooks/router-backup.yml).
-# The router itself isn't an inventory host.
 [router_backup]
 nelson-nuc.lan
+# The MikroTik router itself (playbooks/router-update.yml). Not a Linux host: plays on all hosts must exclude it.
+[router]
+router.lan
+[router:vars]
+ansible_connection='ansible.netcommon.network_cli'
+ansible_network_os='community.routeros.routeros'
+# User names are case-sensitive. +cet1024w: no colors, no terminal detection, 1024 columns (so output doesn't wrap)
+ansible_user='Ansible+cet1024w'
+# network_cli modules run on the control node, whose Python isn't /usr/bin/python3
+ansible_python_interpreter='{{ ansible_playbook_python }}'
 # Host whose weekly cron watches GitHub for an upstream release we're waiting on (playbooks/release-watch.yml)
 [release_watch]
 nelson-nuc.lan

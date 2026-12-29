@@ -47,6 +47,7 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `smart_alerts` | hosts that email about failing disks (nelson-nuc, quark-vm, kirks-bar) | `smart-alerts.yml` |
 | `db_backup` | docker hosts with database containers to back up (nelson-nuc, quark-vm, kirks-bar) | `db-backup.yml` |
 | `router_backup` | the host that backs up the MikroTik router over SSH (nelson-nuc) | `router-backup.yml` |
+| `router` | the MikroTik router itself (`router.lan`), over `network_cli`; not a Linux host, so `bootstrap.yml` and `timezone.yml` exclude it | `router-update.yml` |
 | `secrets_backup` | hosts with host-only secret files, listed per host in `secrets_backup_paths` (nelson-nuc, quark-vm, kirks-bar) | `secrets-backup.yml` |
 
 `quark-vm` is a physical machine (since 2026-12-28; the name is from when it was a Proxmox VM on `quarks`, which no longer exists).
@@ -58,7 +59,7 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `bootstrap.yml` | `-l <host>` | One-time creation of the `ansible` user (see Authentication). |
 | `updates.yml` | `ubuntu`, `pis` | apt dist-upgrade, reboot if required. |
 | `pihole-update.yml` | `pis` | Updates Pi-hole now and schedules it weekly (Mondays 03:00). |
-| `timezone.yml` | all hosts | Sets the timezone and configures timesyncd. |
+| `timezone.yml` | all hosts except `router` | Sets the timezone and configures timesyncd. |
 | `docker.yml` | `docker` | Installs Docker + compose v2 and adds `docker_user` to the docker group. |
 | `komodo-periphery.yml` | `komodo_periphery` | Deploys a standalone Komodo Periphery agent. |
 | `nvidia.yml` | `nvidia` | Installs the NVIDIA driver + container toolkit so containers can use the GPU. |
@@ -70,6 +71,7 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `db-backup.yml` | `db_backup` | Nightly dumps of labeled database containers (and labeled upload directories) to the NAS. |
 | `pihole-backup.yml` | `pis` | Nightly Pi-hole Teleporter export to the NAS. |
 | `router-backup.yml` | `router_backup` | Nightly MikroTik router export + binary backup to the NAS. |
+| `router-update.yml` | `router` | Updates RouterOS, then the RouterBOOT firmware, rebooting after each. By hand only: each reboot drops the LAN for about a minute. |
 | `release-watch.yml` | `release_watch` | Weekly check for an upstream release containing a change we're waiting on; alerts through Uptime Kuma. |
 | `secrets-backup.yml` | `secrets_backup` | Nightly age-encrypted tar of each host's `secrets_backup_paths` to the NAS. |
 | `pihole-harden.yml` | `pis` | SSH key-only login, disables unneeded desktop services, locks unused accounts, daily security updates. |
@@ -146,12 +148,20 @@ Restore: Pi-hole web UI > Settings > Teleporter > Import, or `sudo pihole-FTL --
 
 ### router-backup.yml
 
-The router (MikroTik hEX, `router.lan`) isn't in the inventory and can't write to the NAS, so this installs `/usr/local/sbin/router-backup` and `/etc/cron.d/router-backup` (00:50 daily, for the same reasons as `db-backup`) on nelson-nuc. The script SSHes to the router as **`Ansible`** (RouterOS user names are case-sensitive; group `full`, allowed only from `192.168.88.101`) with the control container's key, read from its host bind mount (`/home/nelson/containers/ansible/ssh/`, root-only, along with the `known_hosts` that pins the router's host key). Each run writes two files to `/mnt/nas/backups/router/` (`router_backup_dest`), keeping the newest 30 of each (`router_backup_keep`):
+The router (MikroTik hEX, `router.lan`) can't write to the NAS itself, so this installs `/usr/local/sbin/router-backup` and `/etc/cron.d/router-backup` (00:50 daily, for the same reasons as `db-backup`) on nelson-nuc. The script SSHes to the router as **`Ansible`** (RouterOS user names are case-sensitive; group `full`, allowed only from `192.168.88.101`) with the control container's key, read from its host bind mount (`/home/nelson/containers/ansible/ssh/`, root-only, along with the `known_hosts` that pins the router's host key). Each run writes two files to `/mnt/nas/backups/router/` (`router_backup_dest`), keeping the newest 30 of each (`router_backup_keep`):
 
 - `router_<date>.rsc`: `/export show-sensitive`, checked for its header and an `/ip address` section. Plain text, so it diffs well and restores onto any RouterOS device (paste it, or `/import`). It has no user passwords.
 - `router_<date>.backup`: `/system backup save dont-encrypt=yes`, checked for the unencrypted-backup header. A full backup, users and passwords included, but only restorable onto this router model (*Files* > upload, then `/system backup load`). It's unencrypted, like the database dumps next to it.
 
 The binary backup is saved on the router's flash first (16 MiB, about 3.6 MiB free) and deleted there after it's copied, also when a run fails. Needs `/mnt/nas` mounted on nelson-nuc; if it isn't, the script exits without writing anything. Log (`/var/log/router-backup.log`), exit status and `router_backup_push_url` work like `db-backup`. Run `sudo router-backup` to test.
+
+### router-update.yml
+
+Updates the RouterOS packages from the router's current update channel, then the RouterBOOT firmware that came with them, rebooting after each. If both are current it changes nothing. Before any change it runs `router-backup` on nelson-nuc, and stops if that fails. `--check` only reports the installed and available versions.
+
+Each reboot drops the whole LAN for about a minute, so don't run it from the web terminal: losing that connection can kill the run. SSH to nelson-nuc and run it inside `tmux`, with `docker exec -it ansible ansible-playbook ...`. If a run is interrupted anyway, rerun it, and it continues with whatever is still needed.
+
+It connects as `Ansible` with the control container's key, using the `community.routeros` collection over SSH, so the router's `api`/`api-ssl` services stay off. The collection is part of the `ansible` package, but the SSH connection also needs `ansible-pylibssh` in the control container's image (Homelab-IaC `stacks/nelson-nuc/ansible/Dockerfile`).
 
 ### smart-alerts.yml
 
@@ -195,7 +205,6 @@ Currently watching `nextcloud/user_oidc` for `httpclient.allowlocal` (on `main` 
 
 ## To do
 
-- **MikroTik router updates** (`router-update.yml`): update the RouterOS packages, then the RouterBOOT firmware (`/system routerboard upgrade`), rebooting after each. Run it by hand like `updates.yml`, not on a schedule, since a reboot drops the whole LAN for about a minute. This one targets the router itself, so add it to the inventory: `Ansible@router.lan` (RouterOS user names are case-sensitive) via the `community.routeros` collection over SSH (`ansible_connection=ansible.netcommon.network_cli`), so the router's `api`/`api-ssl` services can stay off. Back up first by running `router-backup` on nelson-nuc.
 - **Later: router config as code**, managing firewall, services, DHCP reservations and DNS settings from a playbook. Do this only after the hardening listed in BookStack (*MikroTik router (host)*), and with a rollback plan, since a bad push can lock you out of the router.
 
 ## Layout
