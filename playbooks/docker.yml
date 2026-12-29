@@ -2,7 +2,7 @@
 #
 # Fresh hosts get Docker's official apt repo (same as nelson-nuc). Hosts that already have Docker keep
 # their engine and only get the matching compose v2 plugin: docker-compose-plugin for docker-ce,
-# Ubuntu's docker-compose-v2 for docker.io (quark-vm) - swapping engines would stop running containers.
+# Ubuntu's docker-compose-v2 for docker.io - swapping engines would stop running containers.
 - name: Install Docker
   hosts: docker
   become: true

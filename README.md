@@ -49,7 +49,7 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `router_backup` | the host that backs up the MikroTik router over SSH (nelson-nuc) | `router-backup.yml` |
 | `secrets_backup` | hosts with host-only secret files, listed per host in `secrets_backup_paths` (nelson-nuc, quark-vm, kirks-bar) | `secrets-backup.yml` |
 
-`quark-vm.lan` is a CNAME for `quarks.lan`, so it's listed only once.
+`quark-vm` is a physical machine (since 2026-12-28; the name is from when it was a Proxmox VM on `quarks`, which no longer exists).
 
 ## Playbooks
 
@@ -165,7 +165,7 @@ Send a test mail with `-e smart_alerts_test=true`.
 
 `docker_user` is `CHANGEME` in `[docker:vars]` until the host's account exists; set it per host. The play refuses the placeholder or a missing account.
 
-Fresh hosts get Docker's official apt repo (like nelson-nuc). Hosts that already have Docker keep their engine and only get the matching compose plugin — `docker-compose-plugin` for docker-ce, Ubuntu's `docker-compose-v2` for docker.io (like quark-vm) — since swapping engines would stop running containers.
+Fresh hosts get Docker's official apt repo (like nelson-nuc). Hosts that already have Docker keep their engine and only get the matching compose plugin — `docker-compose-plugin` for docker-ce, Ubuntu's `docker-compose-v2` for docker.io — since swapping engines would stop running containers.
 
 ### komodo-periphery.yml
 
