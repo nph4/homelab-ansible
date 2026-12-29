@@ -5,7 +5,7 @@
 #
 # Afterwards every other playbook connects as `ansible` from the control container on nelson-nuc.
 - name: Bootstrap the ansible automation user
-  hosts: all
+  hosts: all:!router
   become: true
   vars:
     automation_user: ansible

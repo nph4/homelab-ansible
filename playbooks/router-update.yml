@@ -1,0 +1,173 @@
+# Updates the MikroTik router: RouterOS packages first, then the RouterBOOT firmware, rebooting after each.
+#
+# Run by hand, never on a schedule: each reboot drops the whole LAN for about a minute.
+#   ansible-playbook playbooks/router-update.yml --check   # only report what's available
+#   ansible-playbook playbooks/router-update.yml
+#
+# Takes a router backup first (router-backup on nelson-nuc) and stops if it fails. Does nothing if both are
+# current. If a run is interrupted, rerun it: it picks up at whichever step is still needed.
+#
+# Connects with network_cli over SSH, so the router's api/api-ssl services stay off. That needs
+# ansible-pylibssh on the control node.
+#
+# The changes are started with `:execute`, which runs them as a background script: no [y/n] prompt, and the
+# command returns before the router drops the connection.
+
+- name: Update RouterOS and RouterBOOT
+  hosts: router
+  gather_facts: false
+
+  vars:
+    router_update_backup_host: nelson-nuc.lan
+    # Covers the package download as well as the shutdown
+    router_update_down_timeout: 600
+    router_update_up_timeout: 300
+
+  tasks:
+    - name: Ask MikroTik for the latest version
+      community.routeros.command:
+        commands:
+          - /system package update check-for-updates once
+          - ":delay 5s"
+      changed_when: false
+      check_mode: false
+
+    - name: Wait for the answer
+      community.routeros.command:
+        commands: ":put [/system package update get status]"
+      register: router_status
+      until: router_status.stdout | default(['']) | first is search('New version is available|already up to date')
+      retries: 6
+      delay: 5
+      changed_when: false
+      check_mode: false
+
+    - name: Read the versions
+      community.routeros.command:
+        commands:
+          - ":put [/system package update get channel]"
+          - ":put [/system package update get installed-version]"
+          - ":put [/system package update get latest-version]"
+          - ":put [/system routerboard get current-firmware]"
+          - ":put [/system routerboard get upgrade-firmware]"
+      register: router_versions
+      changed_when: false
+      check_mode: false
+
+    - name: Keep them as facts
+      set_fact:
+        router_channel: "{{ router_versions.stdout[0] | trim }}"
+        router_installed: "{{ router_versions.stdout[1] | trim }}"
+        router_latest: "{{ router_versions.stdout[2] | trim }}"
+        router_firmware: "{{ router_versions.stdout[3] | trim }}"
+        router_firmware_available: "{{ router_versions.stdout[4] | trim }}"
+
+    # RouterOS errors come back as ordinary output, so make sure these really are versions
+    - name: Check they look like versions
+      assert:
+        that: item is match('^\d+\.\d+\S*$')
+        fail_msg: "Unexpected output from the router: {{ item }}"
+        quiet: true
+      loop:
+        - "{{ router_installed }}"
+        - "{{ router_latest }}"
+        - "{{ router_firmware }}"
+        - "{{ router_firmware_available }}"
+
+    # New packages bring new firmware, so the firmware's target is only known after the package update
+    - name: Report the versions
+      debug:
+        msg:
+          - "RouterOS ({{ router_channel }}): {{ router_installed }} installed, {{ router_latest }} available"
+          - "RouterBOOT: {{ router_firmware }} running, {{ router_firmware_available }} available"
+
+    - name: Stop here in check mode
+      meta: end_play
+      when: ansible_check_mode
+
+    - name: Back up the router
+      command: /usr/local/sbin/router-backup
+      delegate_to: "{{ router_update_backup_host }}"
+      become: true
+      when: router_installed != router_latest or router_firmware != router_firmware_available
+
+    - name: Update the RouterOS packages
+      when: router_installed != router_latest
+      block:
+        - name: Download and install the packages (reboots the router)
+          community.routeros.command:
+            commands: ':execute script="/system package update install"'
+
+        - name: Drop the connection
+          meta: reset_connection
+
+        - name: Wait for the router to go down
+          wait_for:
+            host: "{{ ansible_host | default(inventory_hostname) }}"
+            port: "{{ ansible_port | default(22) }}"
+            state: stopped
+            timeout: "{{ router_update_down_timeout }}"
+            msg: "The router didn't reboot. See `/system package update print` and `/log print` on it."
+          delegate_to: localhost
+
+        - name: Wait for it to come back
+          wait_for:
+            host: "{{ ansible_host | default(inventory_hostname) }}"
+            port: "{{ ansible_port | default(22) }}"
+            delay: 10
+            timeout: "{{ router_update_up_timeout }}"
+          delegate_to: localhost
+
+        - name: Check the new version is running
+          community.routeros.command:
+            commands: ":put [/system package update get installed-version]"
+          register: router_after
+          until: router_after is success and router_after.stdout[0] | trim == router_latest
+          retries: 6
+          delay: 10
+          changed_when: false
+
+    - name: Read the firmware versions again
+      community.routeros.command:
+        commands:
+          - ":put [/system routerboard get current-firmware]"
+          - ":put [/system routerboard get upgrade-firmware]"
+      register: router_firmware_now
+      changed_when: false
+
+    - name: Update the RouterBOOT firmware
+      when: router_firmware_now.stdout[0] | trim != router_firmware_now.stdout[1] | trim
+      block:
+        # The new firmware is only used after a reboot
+        - name: Write the firmware and reboot
+          community.routeros.command:
+            commands: ':execute script="/system routerboard upgrade; :delay 15s; /system reboot"'
+
+        - name: Drop the connection
+          meta: reset_connection
+
+        - name: Wait for the router to go down
+          wait_for:
+            host: "{{ ansible_host | default(inventory_hostname) }}"
+            port: "{{ ansible_port | default(22) }}"
+            state: stopped
+            timeout: "{{ router_update_down_timeout }}"
+            msg: "The router didn't reboot. See `/system routerboard print` and `/log print` on it."
+          delegate_to: localhost
+
+        - name: Wait for it to come back
+          wait_for:
+            host: "{{ ansible_host | default(inventory_hostname) }}"
+            port: "{{ ansible_port | default(22) }}"
+            delay: 10
+            timeout: "{{ router_update_up_timeout }}"
+          delegate_to: localhost
+
+        - name: Check the new firmware is running
+          community.routeros.command:
+            commands: ":put [/system routerboard get current-firmware]"
+          register: router_firmware_after
+          until: router_firmware_after is success and router_firmware_after.stdout[0] | trim == router_firmware_now.stdout[1] | trim
+          retries: 6
+          delay: 10
+          changed_when: false

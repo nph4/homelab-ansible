@@ -1,5 +1,5 @@
 - name: Set timezone and configure timesyncd
-  hosts: "*"
+  hosts: "all:!router"
   become: yes
   tasks:
   - name: set timezone
