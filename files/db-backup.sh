@@ -117,9 +117,12 @@ for c in $(docker ps --filter label=homelab.backup.sqlite --format '{{.Names}}')
         # $work/mnt in a private mount namespace and opened from there. .timeout makes sqlite3
         # wait up to 10 s for an app's write lock instead of failing at once with "database is
         # locked" (authelia, 2026-11-29).
+        # -readonly: when Home Assistant's own backup has read its database file, its locks on it
+        # are gone, and a writable sqlite3 then deletes the live -wal on exit. New data went to a
+        # deleted file, and later backups missed it (2026-12-29).
         if unshare -m --propagation private sh -c '
             mount --bind "$1" "$2" &&
-                exec setpriv --reuid="$3" --regid="$4" --clear-groups sqlite3 "$2/$5" ".timeout 10000" ".backup $6"' \
+                exec setpriv --reuid="$3" --regid="$4" --clear-groups sqlite3 -readonly "$2/$5" ".timeout 10000" ".backup $6"' \
             _ "$(dirname "$src")" "$work/mnt" "$(stat -c %u "$src")" "$(stat -c %g "$src")" \
             "$(basename "$src")" "$tmp" &&
             [[ $(sqlite3 "$tmp" 'PRAGMA quick_check') == ok ]] &&
