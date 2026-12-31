@@ -1,0 +1,26 @@
+# Managed by homelab-ansible (playbooks/nut.yml)
+{% if nut_is_server %}
+MONITOR ups@localhost 1 primary {{ nut_primary_password }} primary
+# Waits for the other machines, so it runs as its own unit: upsmon tells systemd it is stopping before it
+# runs this command, and systemd would kill a long wait along with nut-monitor
+SHUTDOWNCMD "/usr/bin/systemctl start --no-block nut-poweroff.service"
+# Read at the very end of a shutdown by /usr/lib/systemd/system-shutdown/nutshutdown, which then has the UPS
+# cut its outlets. In /run, so it can never outlive a reboot
+POWERDOWNFLAG {{ nut_killpower_flag }}
+{% else %}
+MONITOR ups@{{ nut_server_ip }} 1 secondary {{ nut_secondary_password }} secondary
+{% if nut_dry_run %}
+SHUTDOWNCMD "/usr/bin/logger -t nut-shutdown 'DRY RUN: would power off now'"
+{% else %}
+SHUTDOWNCMD "/usr/sbin/shutdown -P now"
+{% endif %}
+{% endif %}
+MINSUPPLIES 1
+POLLFREQ 5
+POLLFREQALERT 5
+HOSTSYNC 15
+DEADTIME 25
+FINALDELAY 5
+NOTIFYCMD /usr/sbin/upssched
+NOTIFYFLAG ONBATT SYSLOG+EXEC
+NOTIFYFLAG ONLINE SYSLOG+EXEC

@@ -1,0 +1,21 @@
+#!/bin/sh
+# Managed by homelab-ansible (playbooks/nut.yml). Started by nut-staged-shutdown.path.
+#
+# Nothing here is cancelled if the power returns: by now the other servers are shutting down, and only
+# cutting and restoring the UPS's outlets starts them again.
+rm -f /run/nut/staged-shutdown
+log() { logger -t nut-shutdown "$*"; }
+start=$(date +%s)
+
+# Stop the daemon, not the containers: a container stopped by hand stays stopped after the next boot
+log "stopping Docker"
+timeout 120 systemctl stop docker.socket docker.service || log "Docker didn't stop cleanly"
+
+log "unmounting the NAS"
+timeout 30 systemctl stop mnt-nas.automount mnt-nas.mount || umount -l /mnt/nas || log "couldn't unmount /mnt/nas"
+
+left=$(( start + {{ nut_nas_delay }} - $(date +%s) ))
+[ "$left" -gt 0 ] && sleep "$left"
+
+log "telling the NAS and every other machine to shut down"
+/usr/sbin/upsmon -c fsd || { log "upsmon isn't running, powering off anyway"; systemctl poweroff; }
