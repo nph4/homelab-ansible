@@ -1,0 +1,59 @@
+# SSH servers present only their RSA host key, not Ed25519 or ECDSA P-256.
+#
+# NIST deprecated elliptic curves under 384 bits on 2026-12-30. RSA is a stopgap until OpenSSH has
+# post-quantum signatures. The key files stay, so removing the drop-in and reloading sshd undoes it.
+#
+# Every client needs the RSA key in its known_hosts first, including the control container's: a client
+# that only has the Ed25519 one refuses to connect. One host at a time, and it stops at the first failure:
+#   ansible-playbook playbooks/ssh-host-keys.yml -l kirks-bar.lan
+#
+# Doesn't affect Tailscale SSH (nelson-nuc), which runs its own SSH server.
+
+- name: Present only the RSA SSH host key
+  hosts: all:!router
+  become: true
+  serial: 1
+  any_errors_fatal: true
+
+  vars:
+    ssh_host_key: /etc/ssh/ssh_host_rsa_key
+
+  handlers:
+    - name: Reload sshd
+      service:
+        name: ssh
+        state: reloaded
+
+  tasks:
+    - name: Read the RSA host key's size
+      command: ssh-keygen -lf {{ ssh_host_key }}.pub
+      register: ssh_host_key_info
+      changed_when: false
+      check_mode: false
+      failed_when: ssh_host_key_info.rc != 0 or ssh_host_key_info.stdout.split()[0] | int < 3072
+
+    - name: Offer only that key
+      copy:
+        dest: /etc/ssh/sshd_config.d/20-rsa-host-key.conf
+        mode: "0644"
+        content: |
+          # Managed by homelab-ansible (playbooks/ssh-host-keys.yml)
+          HostKey {{ ssh_host_key }}
+        validate: /usr/sbin/sshd -t -f %s
+      notify: Reload sshd
+
+    - name: Check the whole sshd config before reloading
+      command: /usr/sbin/sshd -t
+      changed_when: false
+
+    - name: Reload now
+      meta: flush_handlers
+
+    - name: Check which host keys are offered
+      shell: ssh-keyscan -T 5 127.0.0.1 2>/dev/null | grep -v '^#' | cut -d' ' -f2 | sort -u
+      register: ssh_offered
+      changed_when: false
+      retries: 5
+      delay: 1
+      until: ssh_offered.stdout_lines == ['ssh-rsa']
+      when: not ansible_check_mode

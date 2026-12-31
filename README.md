@@ -74,6 +74,7 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `router-update.yml` | `router` | Updates RouterOS, then the RouterBOOT firmware, rebooting after each. By hand only: each reboot drops the LAN for about a minute. |
 | `release-watch.yml` | `release_watch` | Weekly check for an upstream release containing a change we're waiting on; alerts through Uptime Kuma. |
 | `secrets-backup.yml` | `secrets_backup` | Nightly age-encrypted tar of each host's `secrets_backup_paths` to the NAS. |
+| `ssh-host-keys.yml` | all hosts except `router` | SSH servers present only their RSA host key, not Ed25519 or ECDSA P-256. |
 | `pihole-harden.yml` | `pis` | SSH key-only login, disables unneeded desktop services, locks unused accounts, daily security updates. |
 | `pihole-stage.yml` | `pis` | Before reflashing the Pi-hole Pi: copies its Tailscale state and NAS credentials to the control node. |
 | `pihole-install.yml` | `pis` | Sets up a freshly flashed Pi-hole Pi: NAS mount, Tailscale (old identity), Pi-hole from the latest Teleporter export. |
@@ -132,13 +133,21 @@ The new card is flashed with Raspberry Pi OS Lite and given hand-written cloud-i
 1. With the **old** card still running: `ansible-playbook playbooks/pihole-stage.yml`. It copies `tailscaled.state` and `/etc/cifs-credentials` to `/etc/ansible/secrets/pihole/` on the control node (mode 600; host path `/home/nelson/containers/ansible/data/secrets/pihole/`) and takes a fresh Teleporter export.
 2. Power off, swap the card, boot. The secondary Pi-hole on quark-vm answers DNS meanwhile.
 3. `ansible-playbook playbooks/pihole-install.yml`. It deletes `user-data` from the boot partition, checks the host key is the old one, mounts the NAS, installs Tailscale with the old node's state (same node and IP; never boot both cards at once), installs Pi-hole unattended (seeding `pihole.toml` from the newest Teleporter export makes the installer treat it as an update, so no dialogs), imports the export, rebuilds gravity, and checks that Pi-hole answers.
-4. `pihole-update.yml`, `pihole-backup.yml`, `timezone.yml`, `updates.yml`, then `pihole-harden.yml` once the Pi is confirmed reachable (it makes SSH key-only and removes cloud-init's `50-cloud-init.conf` drop-in).
+4. `pihole-update.yml`, `pihole-backup.yml`, `timezone.yml`, `updates.yml`, then `pihole-harden.yml` once the Pi is confirmed reachable (it makes SSH key-only and removes cloud-init's `50-cloud-init.conf` drop-in) and `ssh-host-keys.yml`.
 
 ### pihole-harden.yml
 
 For the Pi-hole Pi, which runs a Raspberry Pi OS desktop image. It authorizes `pihole_pi_keys` for `pi` (the keys of nelson-nuc, framework and nelson-desktop, `files/*_id_rsa.pub`), turns off SSH password and root login (`/etc/ssh/sshd_config.d/10-harden.conf`), stops and disables VNC, CUPS, Bluetooth, ModemManager, triggerhappy and avahi (masks `colord`), locks `pihole_locked_users` (`riker`: password locked and account expired; `usermod -U -e '' riker` undoes it), removes the GitHub CLI and its apt repo, and turns on `unattended-upgrades` for Debian security updates (daily, no automatic reboot; full upgrades and kernel reboots stay with `updates.yml`). `-e pihole_harden_reboot=true` reboots at the end, which means about a minute without LAN DNS.
 
 With passwords off, `ssh-copy-id` from a new host can't log in. Add the key from a host that already has one (`ssh-copy-id -f -i newhost.pub pi@pihole.lan`), or add it to `pihole_pi_keys` and rerun.
+
+### ssh-host-keys.yml
+
+Adds `/etc/ssh/sshd_config.d/20-rsa-host-key.conf`, so sshd offers only the existing RSA-3072 host key, for the same reason as the RSA control key (see Authentication). It checks the config before reloading, then checks what's offered, one host at a time, stopping at the first failure.
+
+**Before running it on a host, put that host's RSA key in every client's `known_hosts`**, including the control container's (`/root/.ssh/known_hosts`). A client that only has the Ed25519 key refuses to connect. To test a client first: `ssh -o HostKeyAlgorithms=rsa-sha2-512 <host>`.
+
+The Ed25519 and ECDSA key files stay in place. To undo it, delete the drop-in and run `sudo systemctl reload ssh`. Tailscale SSH (nelson-nuc) runs its own SSH server and ignores this.
 
 ### pihole-backup.yml
 
