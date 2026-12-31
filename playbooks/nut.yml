@@ -1,0 +1,226 @@
+# Shut the homelab down in order when the UPS runs on battery (NUT, Network UPS Tools).
+#
+# nelson-nuc reads the UPS over USB and serves its status on the LAN; the others are clients. See README,
+# "nut.yml", for the order and how to test it.
+#
+# nut_dry_run: true only logs what would happen. Installing or rerunning this shuts nothing down.
+
+- name: UPS monitoring and staged shutdown
+  hosts: nut
+  become: true
+
+  vars_files:
+    - /etc/ansible/secrets/nut.yml  # control node only (README, nut.yml): nut_primary_password, nut_secondary_password
+
+  vars:
+    nut_dry_run: true
+    nut_server_ip: 192.168.88.101
+    nut_is_server: "{{ inventory_hostname in groups['nut_server'] }}"
+    nut_driver: usbhid-ups
+    nut_port: auto
+    # Seconds between the staged shutdown starting and the NAS (and everything still on) being told to stop
+    nut_nas_delay: 180
+    # Machines nelson-nuc waits for before it powers off: NAS, pihole, quark-vm, kirks-bar
+    nut_wait_for: [192.168.88.68, 192.168.88.34, 192.168.88.42, 192.168.88.23]
+    nut_wait_max: 180
+    nut_settle: 20
+    nut_killpower_flag: /run/nut-killpower
+
+  tasks:
+    - name: Check the settings
+      assert:
+        that:
+          - nut_primary_password is match('^[A-Za-z0-9]{16,}$')
+          - nut_secondary_password is match('^[A-Za-z0-9]{16,}$')
+        fail_msg: NUT passwords must be 16+ letters and digits (TrueNAS rejects spaces and '#')
+        quiet: true
+      no_log: true
+
+    - name: Install NUT
+      apt:
+        name: "{{ ['nut-client', 'nut-server'] if nut_is_server else ['nut-client'] }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Mode
+      copy:
+        dest: /etc/nut/nut.conf
+        owner: root
+        group: nut
+        mode: "0640"
+        content: |
+          # Managed by homelab-ansible (playbooks/nut.yml)
+          MODE={{ 'netserver' if nut_is_server else 'netclient' }}
+      notify: Restart upsmon
+
+    # --- nelson-nuc only: the UPS itself ---
+    - name: UPS and server
+      when: nut_is_server
+      block:
+        - name: UPS
+          copy:
+            dest: /etc/nut/ups.conf
+            owner: root
+            group: nut
+            mode: "0640"
+            content: |
+              # Managed by homelab-ansible (playbooks/nut.yml)
+              maxretry = 3
+              [ups]
+                driver = {{ nut_driver }}
+                port = {{ nut_port }}
+                desc = "CyberPower CP1500PFCLCD"
+              {% if nut_driver == 'usbhid-ups' %}
+                vendorid = 0764
+                productid = 0601
+                # Seconds from the final command to the outlets going off, and to them coming back.
+                # CyberPower rounds down to whole minutes
+                offdelay = 60
+                ondelay = 120
+              {% endif %}
+          notify: [Restart the driver, Restart upsd]
+
+        - name: Listen on the LAN
+          copy:
+            dest: /etc/nut/upsd.conf
+            owner: root
+            group: nut
+            mode: "0640"
+            content: |
+              # Managed by homelab-ansible (playbooks/nut.yml)
+              LISTEN 127.0.0.1 3493
+              LISTEN {{ nut_server_ip }} 3493
+          notify: Restart upsd
+
+        - name: Accounts
+          diff: false
+          no_log: true
+          copy:
+            dest: /etc/nut/upsd.users
+            owner: root
+            group: nut
+            mode: "0640"
+            content: |
+              # Managed by homelab-ansible (playbooks/nut.yml)
+              [primary]
+                password = {{ nut_primary_password }}
+                upsmon primary
+              [secondary]
+                password = {{ nut_secondary_password }}
+                upsmon secondary
+          notify: Restart upsd
+
+        - name: Drop-in directory
+          file:
+            path: /etc/systemd/system/nut-server.service.d
+            state: directory
+            mode: "0755"
+
+        - name: Start upsd once the LAN address exists, and keep trying
+          copy:
+            dest: /etc/systemd/system/nut-server.service.d/network.conf
+            mode: "0644"
+            content: |
+              # Managed by homelab-ansible (playbooks/nut.yml)
+              [Unit]
+              Wants=network-online.target
+              After=network-online.target
+              StartLimitIntervalSec=0
+              [Service]
+              RestartSec=10
+          notify: Restart upsd
+
+        - name: Shutdown scripts
+          template:
+            src: "../templates/nut/{{ item }}.j2"
+            dest: "/usr/local/sbin/{{ item }}"
+            mode: "0755"
+          loop: [nut-staged-shutdown, nut-poweroff]
+
+        - name: Shutdown services
+          copy:
+            dest: "/etc/systemd/system/{{ item }}.service"
+            mode: "0644"
+            content: |
+              # Managed by homelab-ansible (playbooks/nut.yml)
+              [Unit]
+              Description=UPS shutdown: {{ item }}
+              [Service]
+              Type=oneshot
+              TimeoutStartSec=infinity
+              ExecStart=/usr/local/sbin/{{ item }}
+          loop: [nut-staged-shutdown, nut-poweroff]
+
+        - name: Trigger for the staged shutdown (upssched isn't root)
+          copy:
+            dest: /etc/systemd/system/nut-staged-shutdown.path
+            mode: "0644"
+            content: |
+              # Managed by homelab-ansible (playbooks/nut.yml)
+              [Unit]
+              Description=Start the UPS staged shutdown when upssched asks for it
+              [Path]
+              PathExists=/run/nut/staged-shutdown
+              [Install]
+              WantedBy=multi-user.target
+
+        - name: Start the trigger
+          systemd:
+            name: nut-staged-shutdown.path
+            state: started
+            enabled: true
+            daemon_reload: true
+
+        # NUT's udev rule only applies when a device appears, and the UPS is already plugged in
+        - name: Give NUT access to the plugged-in UPS
+          command: udevadm trigger --action=add --subsystem-match=usb --attr-match=idVendor=0764
+          changed_when: false
+          when: nut_driver == 'usbhid-ups'
+
+    # --- every host ---
+    - name: Timer command
+      template:
+        src: ../templates/nut/nut-upssched-cmd.j2
+        dest: /usr/local/sbin/nut-upssched-cmd
+        mode: "0755"
+
+    - name: Timers
+      template:
+        src: ../templates/nut/upssched.conf.j2
+        dest: /etc/nut/upssched.conf
+        owner: root
+        group: nut
+        mode: "0640"
+      notify: Restart upsmon
+
+    - name: Monitor
+      diff: false
+      no_log: true
+      template:
+        src: ../templates/nut/upsmon.conf.j2
+        dest: /etc/nut/upsmon.conf
+        owner: root
+        group: nut
+        mode: "0640"
+      notify: Restart upsmon
+
+  handlers:
+    - name: Restart the driver
+      systemd:
+        name: nut-driver-enumerator.service
+        state: restarted
+        daemon_reload: true
+
+    - name: Restart upsd
+      systemd:
+        name: nut-server.service
+        state: restarted
+        enabled: true
+        daemon_reload: true
+
+    - name: Restart upsmon
+      systemd:
+        name: nut-monitor.service
+        state: restarted
+        enabled: true

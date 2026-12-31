@@ -1,0 +1,12 @@
+#!/bin/sh
+# Managed by homelab-ansible (playbooks/nut.yml). Run by upssched, as the nut user, when a timer ends.
+[ "$1" = on-battery ] || { logger -t nut-shutdown "unknown timer: $1"; exit 1; }
+{% if nut_dry_run %}
+logger -t nut-shutdown "DRY RUN: on battery for {{ nut_shutdown_after }} s, would start shutting down"
+{% elif nut_is_server %}
+logger -t nut-shutdown "on battery for {{ nut_shutdown_after }} s, starting the staged shutdown"
+touch /run/nut/staged-shutdown  # nut-staged-shutdown.path starts the service, as root
+{% else %}
+logger -t nut-shutdown "on battery for {{ nut_shutdown_after }} s, shutting down"
+/usr/sbin/upsmon -c fsd  # on a secondary, this shuts down only this machine
+{% endif %}

@@ -1,0 +1,30 @@
+#!/bin/sh
+# Managed by homelab-ansible (playbooks/nut.yml). upsmon's shutdown command on the UPS's host.
+#
+# Waits for the other machines to go off the network, then powers off. The UPS cuts its outlets only if all
+# of them did: otherwise a machine that is still running (the NAS, mid-write) would lose power.
+log() { logger -t nut-shutdown "$*"; }
+{% if nut_dry_run %}
+rm -f {{ nut_killpower_flag }}  # or the next ordinary reboot would cut the UPS's outlets
+log "DRY RUN: would wait for the other machines, then power off"
+exit 0
+{% endif %}
+up=
+deadline=$(( $(date +%s) + {{ nut_wait_max }} ))
+while :; do
+  up=
+  for ip in {{ nut_wait_for | join(' ') }}; do
+    ping -c 2 -W 1 -q "$ip" >/dev/null 2>&1 && up="$up $ip"
+  done
+  [ -z "$up" ] && break
+  [ "$(date +%s)" -ge "$deadline" ] && break
+  sleep 3
+done
+if [ -n "$up" ]; then
+  rm -f {{ nut_killpower_flag }}
+  log "still running after {{ nut_wait_max }} s:$up. Powering off, but leaving the UPS's outlets on"
+else
+  log "every other machine is off"
+  sleep {{ nut_settle }}  # off the network is slightly before off
+fi
+systemctl poweroff

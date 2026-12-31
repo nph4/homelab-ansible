@@ -45,6 +45,7 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `nas_smb_block` | Docker hosts whose containers are blocked from the NAS's SMB ports (nelson-nuc, quark-vm, kirks-bar) | `nas-smb-block.yml` |
 | `docker_prune` | Docker hosts with the weekly cleanup (nelson-nuc, quark-vm, kirks-bar) | `docker-prune.yml` |
 | `smart_alerts` | hosts that email about failing disks (nelson-nuc, quark-vm, kirks-bar) | `smart-alerts.yml` |
+| `nut` | `nut_server` (nelson-nuc, which has the UPS's USB cable) and `nut_client` (quark-vm, kirks-bar, the Pi) | `nut.yml` |
 | `db_backup` | docker hosts with database containers to back up (nelson-nuc, quark-vm, kirks-bar) | `db-backup.yml` |
 | `router_backup` | the host that backs up the MikroTik router over SSH (nelson-nuc) | `router-backup.yml` |
 | `router` | the MikroTik router itself (`router.lan`), over `network_cli`; not a Linux host, so `bootstrap.yml` and `timezone.yml` exclude it | `router-update.yml` |
@@ -68,6 +69,7 @@ If a server on the LAN is on the tailnet, it needs `tailscale set --accept-route
 | `nas-smb-block.yml` | `nas_smb_block` | Blocks containers from the NAS's SMB ports (139/445). |
 | `smart-alerts.yml` | `smart_alerts` | Emails when a disk is failing (`smartd`, sent through Cloudflare with `msmtp`). |
 | `docker-prune.yml` | `docker_prune` | Weekly removal of stopped containers, untagged images, unused networks, build cache and unnamed volumes. |
+| `nut.yml` | `nut` | Shuts the homelab down in order when the UPS runs on battery. `nut_dry_run` is on by default: it only logs. |
 | `db-backup.yml` | `db_backup` | Nightly dumps of labeled database containers (and labeled upload directories) to the NAS. |
 | `pihole-backup.yml` | `pis` | Nightly Pi-hole Teleporter export to the NAS. |
 | `router-backup.yml` | `router_backup` | Nightly MikroTik router export + binary backup to the NAS. |
@@ -99,6 +101,36 @@ A container that binds a subdirectory of the NAS share (e.g. `/mnt/nas/media/Boo
 ### nas-smb-block.yml
 
 Installs `nas-smb-block.service`, which rejects TCP 139/445 from Docker bridge networks to the NAS (`nas_smb_block_ip`). It's there because TrueNAS CORE's Samba no longer gets security fixes, and a hacked container could otherwise attack it. The rule is in the `DOCKER-USER` chain and is reapplied whenever Docker starts. It only sees forwarded traffic, so the host's own `/mnt/nas` mount, and containers that bind it, aren't affected; neither are tailnet clients using nelson-nuc's subnet route. A container with `network_mode: host` isn't covered, and one that needs to speak SMB to the NAS itself won't work. Undo with `systemctl disable --now nas-smb-block`.
+
+### nut.yml
+
+Orderly shutdown on battery, with [NUT](https://networkupstools.org/). The UPS (CyberPower CP1500PFCLCD) is connected by USB to nelson-nuc, which serves its status on `192.168.88.101:3493` to the other machines. The main switch must be on battery too, or they can't hear it.
+
+| On battery for | What happens |
+|---|---|
+| under 5 min | Nothing. If the power returns, the timers are cancelled |
+| 5 min | nelson-nuc commits to a full shutdown: it stops Docker and unmounts the NAS. quark-vm and kirks-bar power off 15 s later |
+| 8 min | nelson-nuc tells everything still on (the NAS and the Pi) to shut down |
+| once they're off the network | nelson-nuc powers off, and the UPS cuts its outlets about a minute later. They come back when the power does |
+
+If the UPS reports a low battery first, every machine is told to shut down at once.
+
+- **After 5 min it doesn't stop, even if the power returns.** Some machines are already off by then, and only cutting and restoring the outlets starts them again. This is why the clients' `nut_shutdown_after` must be higher than nelson-nuc's.
+- **The outlets stay on if any machine in `nut_wait_for` still answers pings after `nut_wait_max` (3 min)**, so a NAS that is still writing isn't cut off. Machines that did shut down then need their power button.
+- **Docker is stopped, not the containers:** a container stopped by hand stays stopped after the next boot.
+- Each server and the NAS needs its BIOS set to power on after a power loss.
+
+**Passwords** are in `/etc/ansible/secrets/nut.yml` on the control node (mode 600; host path as for *Push monitor URLs*), `nut_primary_password` and `nut_secondary_password`: letters and digits only, 16 or more (`openssl rand -hex 16`).
+
+**The NAS** isn't managed here. In TrueNAS, *Services → UPS*: mode *Slave*, identifier `ups`, remote host `192.168.88.101`, port `3493`, monitor user `secondary`, its password, shutdown mode *UPS reaches low battery* (nelson-nuc's signal counts as that, so the NAS needs no timer of its own), *Start Automatically* on.
+
+**Dry run and going live.** With `nut_dry_run: true` the timers run and log what they would do (`journalctl -t nut-shutdown`), and nothing shuts down. One exception: on a real low battery NUT itself signals the NAS, which does shut down. After that, restart `nut-server` on nelson-nuc and `nut-monitor` on every host, since NUT stops monitoring once it has signalled a shutdown. To test, unplug the UPS from the wall for 6 minutes. Then set `nut_dry_run: false`, rerun the playbook, and unplug it again for a real shutdown. Check that:
+
+- the order is right, and the NAS is off before the outlets go off;
+- the outlets stay off while the UPS is still unplugged. NUT's manual says some CyberPower models switch them back on after `ondelay` regardless; if this one does, set `offdelay` to 0;
+- everything starts when the power returns.
+
+Status: `upsc ups` on nelson-nuc (`upsc ups@192.168.88.101` elsewhere); `upsc -c ups` lists the connected machines. Before working on the UPS or its USB cable, stop `nut-monitor` on every host.
 
 ### docker-prune.yml
 

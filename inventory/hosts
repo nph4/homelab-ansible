@@ -49,6 +49,22 @@ nelson-nuc.lan
 quark-vm.lan
 kirks-bar.lan
 
+# UPS shutdown (playbooks/nut.yml). nut_shutdown_after: seconds on battery before a host starts shutting down.
+# The clients' must be higher than nut_server's: if the power returns in between, nelson-nuc has already
+# committed to a full shutdown and power cycle, which brings back anything that shut down.
+[nut_server]
+nelson-nuc.lan nut_shutdown_after=300
+
+# pihole keeps DNS up until nelson-nuc tells it to stop, together with the NAS
+[nut_client]
+quark-vm.lan nut_shutdown_after=315
+kirks-bar.lan nut_shutdown_after=315
+pihole.lan nut_shutdown_after=None
+
+[nut:children]
+nut_server
+nut_client
+
 # Hosts whose labeled database containers are dumped to the NAS nightly (playbooks/db-backup.yml)
 [db_backup]
 nelson-nuc.lan
