@@ -15,7 +15,7 @@ nas=/mnt/nas
 dest=${ROUTER_BACKUP_DEST:-/mnt/nas/backups/router}
 keep=${ROUTER_BACKUP_KEEP:-30}
 router=${ROUTER_BACKUP_TARGET:-Ansible@router.lan}
-key=${ROUTER_BACKUP_KEY:-/home/nelson/containers/ansible/ssh/id_ed25519}
+key=${ROUTER_BACKUP_KEY:-/home/nelson/containers/ansible/ssh/id_rsa}
 known_hosts=${ROUTER_BACKUP_KNOWN_HOSTS:-/home/nelson/containers/ansible/ssh/known_hosts}
 push_url=${ROUTER_BACKUP_PUSH_URL:-}
 

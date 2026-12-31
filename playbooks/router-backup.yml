@@ -23,7 +23,7 @@
     router_backup_hour: "0"
     # RouterOS user names are case-sensitive
     router_backup_target: Ansible@router.lan
-    router_backup_key: /home/nelson/containers/ansible/ssh/id_ed25519
+    router_backup_key: /home/nelson/containers/ansible/ssh/id_rsa
     router_backup_known_hosts: /home/nelson/containers/ansible/ssh/known_hosts
     # Uptime Kuma push monitor URL, from the control node's push_urls.yml; no entry fails the run, "" disables it
     router_backup_push_url: "{{ push_urls[inventory_hostname].router_backup }}"

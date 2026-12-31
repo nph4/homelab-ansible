@@ -20,6 +20,8 @@
   vars:
     pihole_pi_keys:
       - "{{ lookup('file', '../files/nelson-nuc_id_rsa.pub') }}"
+      - "{{ lookup('file', '../files/framework_id_rsa.pub') }}"
+      - "{{ lookup('file', '../files/nelson-desktop_id_rsa.pub') }}"
     pihole_locked_users: [riker]
     pihole_disabled_units:
       - vncserver-x11-serviced.service

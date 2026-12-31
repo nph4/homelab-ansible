@@ -9,7 +9,7 @@
   become: true
   vars:
     automation_user: ansible
-    automation_pubkey_file: "{{ playbook_dir }}/../files/ansible_ed25519.pub"
+    automation_pubkey_file: "{{ playbook_dir }}/../files/ansible_rsa.pub"
   tasks:
     # useradd leaves the password locked, so the account can only log in with the key
     - name: Create the automation user
