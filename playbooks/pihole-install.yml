@@ -38,10 +38,10 @@
         state: absent
 
     - name: Check the host keys are the old Pi's (cloud-init restored them)
-      command: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+      command: ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub  # the only one offered (ssh-host-keys.yml)
       register: hostkey
       changed_when: false
-      failed_when: "'SHA256:6Bst67/rMYfOg8OWnOwXHxL+CArHGmCqcna47A1XbRE' not in hostkey.stdout"
+      failed_when: "'SHA256:opKc+PSfdTvtLF+yzwVn5JX8cLd4HZNGFCmEgHtjw7k' not in hostkey.stdout"
 
     # --- 2. NAS -------------------------------------------------------------------------------------
     - name: Install cifs-utils, unzip and dig
