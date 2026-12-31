@@ -18,7 +18,7 @@ ansible-inventory --graph                                  # verify group parsin
 
 Every host is managed as a dedicated `ansible` user: SSH key only, passwordless sudo via `/etc/sudoers.d/ansible`, so no `-k`/`-K`. Plays set `become: true` themselves; nothing enables it from the inventory.
 
-The control node is the `ansible` container on nelson-nuc (Homelab-IaC `stacks/nelson-nuc/ansible`), which replaces the old Pi (`ansible.lan`). Its private key lives on nelson-nuc in `~/containers/ansible/ssh/` (bind-mounted as the container's `/root/.ssh`, with `known_hosts`); the public key is committed as `files/ansible_ed25519.pub`. `authorized_keys` restricts it with `from="192.168.88.101"` (container traffic is NATed to nelson-nuc's LAN IP), so the key doesn't work from anywhere else. nelson-nuc itself overrides this with `automation_key_from` in the inventory, since the container reaches its own host from its Docker network.
+The control node is the `ansible` container on nelson-nuc (Homelab-IaC `stacks/nelson-nuc/ansible`), which replaces the old Pi (`ansible.lan`). Its private key lives on nelson-nuc in `~/containers/ansible/ssh/` (bind-mounted as the container's `/root/.ssh`, with `known_hosts`); the public key is committed as `files/ansible_rsa.pub`. It's RSA-4096, not Ed25519, because NIST deprecated elliptic curves under 384 bits on 2026-12-30; RSA is a stopgap until OpenSSH has post-quantum signatures (NIST deprecates it after 2028). The router's `Ansible` user has the same key, added by hand (`/user ssh-keys import`). `authorized_keys` restricts it with `from="192.168.88.101"` (container traffic is NATed to nelson-nuc's LAN IP), so the key doesn't work from anywhere else. nelson-nuc itself overrides this with `automation_key_from` in the inventory, since the container reaches its own host from its Docker network.
 
 New hosts are set up once with `playbooks/bootstrap.yml`, run as an existing account from a machine that can already log in:
 
@@ -136,7 +136,7 @@ The new card is flashed with Raspberry Pi OS Lite and given hand-written cloud-i
 
 ### pihole-harden.yml
 
-For the Pi-hole Pi, which runs a Raspberry Pi OS desktop image. It authorizes `pihole_pi_keys` for `pi` (nelson-nuc's key, `files/nelson-nuc_id_rsa.pub`), turns off SSH password and root login (`/etc/ssh/sshd_config.d/10-harden.conf`), stops and disables VNC, CUPS, Bluetooth, ModemManager, triggerhappy and avahi (masks `colord`), locks `pihole_locked_users` (`riker`: password locked and account expired; `usermod -U -e '' riker` undoes it), removes the GitHub CLI and its apt repo, and turns on `unattended-upgrades` for Debian security updates (daily, no automatic reboot; full upgrades and kernel reboots stay with `updates.yml`). `-e pihole_harden_reboot=true` reboots at the end, which means about a minute without LAN DNS.
+For the Pi-hole Pi, which runs a Raspberry Pi OS desktop image. It authorizes `pihole_pi_keys` for `pi` (the keys of nelson-nuc, framework and nelson-desktop, `files/*_id_rsa.pub`), turns off SSH password and root login (`/etc/ssh/sshd_config.d/10-harden.conf`), stops and disables VNC, CUPS, Bluetooth, ModemManager, triggerhappy and avahi (masks `colord`), locks `pihole_locked_users` (`riker`: password locked and account expired; `usermod -U -e '' riker` undoes it), removes the GitHub CLI and its apt repo, and turns on `unattended-upgrades` for Debian security updates (daily, no automatic reboot; full upgrades and kernel reboots stay with `updates.yml`). `-e pihole_harden_reboot=true` reboots at the end, which means about a minute without LAN DNS.
 
 With passwords off, `ssh-copy-id` from a new host can't log in. Add the key from a host that already has one (`ssh-copy-id -f -i newhost.pub pi@pihole.lan`), or add it to `pihole_pi_keys` and rerun.
 
@@ -211,5 +211,5 @@ Currently watching `nextcloud/user_oidc` for `httpclient.allowlocal` (on `main` 
 
 - `inventory/hosts` — the inventory.
 - `playbooks/` — one playbook per task; each targets a group via `hosts:`.
-- `files/` — static files for playbooks; `ansible_ed25519.pub` is the control container's public key.
+- `files/` — static files for playbooks; `ansible_rsa.pub` is the control container's public key.
 - `templates/` — Jinja templates, referenced from playbooks with paths relative to the playbook dir (e.g. `src=../templates/timesyncd.conf`). `timesyncd.conf` points NTP at the local server `192.168.88.101`, falling back to `time.cloudflare.com`.
